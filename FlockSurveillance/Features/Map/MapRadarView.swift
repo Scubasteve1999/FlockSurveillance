@@ -365,8 +365,8 @@ struct MapRadarView: View {
             showOliveBranchEntrances = showOliveBranchEntrancesStored
             filter = CameraFilter(rawValue: defaultFilterRaw) ?? .all
             radar.watchModeEnabled = watchModeStored
-            sensorAtlasStore.loadIfNeeded()
-            entranceStore.loadIfNeeded()
+            Task { await sensorAtlasStore.loadIfNeeded() }
+            Task { await entranceStore.loadIfNeeded() }
             bootstrapRegion()
         }
         startPulseIfNeeded()
@@ -491,7 +491,7 @@ struct MapRadarView: View {
     private func handleSensorAtlasToggle(_ value: Bool) {
         showSensorAtlasStored = value
         if value {
-            sensorAtlasStore.loadIfNeeded()
+            Task { await sensorAtlasStore.loadIfNeeded() }
             if !isAutoTogglingSensorAtlas {
                 AppPreferences.sensorAtlasSuppressedMetros =
                     SensorAtlasAutoPolicy.suppressedAfterManualOn(
@@ -515,7 +515,7 @@ struct MapRadarView: View {
     private func handleEntranceToggle(_ value: Bool) {
         showOliveBranchEntrancesStored = value
         if value {
-            entranceStore.loadIfNeeded()
+            Task { await entranceStore.loadIfNeeded() }
             if !isAutoTogglingEntrances {
                 AppPreferences.oliveBranchEntrancesAutoSuppressed =
                     OliveBranchEntranceAutoPolicy.suppressedAfterManualOn(
@@ -903,7 +903,7 @@ struct MapRadarView: View {
         ) else { return }
 
         sensorAtlasAutoEnableInFlight = true
-        sensorAtlasStore.loadIfNeeded()
+        Task { await sensorAtlasStore.loadIfNeeded() }
         isAutoTogglingSensorAtlas = true
         withAnimation(.easeInOut(duration: 0.25)) {
             showSensorAtlas = true
@@ -934,7 +934,7 @@ struct MapRadarView: View {
         ) else { return }
 
         entranceAutoEnableInFlight = true
-        entranceStore.loadIfNeeded()
+        Task { await entranceStore.loadIfNeeded() }
         isAutoTogglingEntrances = true
         withAnimation(.easeInOut(duration: 0.25)) {
             showOliveBranchEntrances = true

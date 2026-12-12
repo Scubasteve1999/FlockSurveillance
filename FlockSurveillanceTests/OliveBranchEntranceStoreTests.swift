@@ -177,6 +177,22 @@ final class OliveBranchEntranceStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedLoadCanRetry() async {
+        let store = OliveBranchEntranceStore()
+        await store.reload(resourceName: "DoesNotExistOliveBranchEntranceBundle")
+        XCTAssertFalse(store.isLoaded)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertNotNil(store.loadError)
+        XCTAssertTrue(store.pins.isEmpty)
+
+        await store.loadIfNeeded()
+        XCTAssertTrue(store.isLoaded)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertNil(store.loadError)
+        XCTAssertFalse(store.pins.isEmpty)
+    }
+
+    @MainActor
     func testViewportReturnsUniqueSitesAndCaps() {
         let store = OliveBranchEntranceStore()
         var sites: [OliveBranchEntranceSite] = [

@@ -1,4 +1,3 @@
-import CoreLocation
 import Foundation
 import MapKit
 
@@ -8,14 +7,30 @@ final class SensorAtlasStore {
     private(set) var bundle: SensorAtlasBundle?
     private(set) var loadError: String?
     private(set) var isLoaded = false
+    private(set) var isLoading = false
 
     func loadIfNeeded(
         resourceName: String = "SensorAtlasBundle",
         from resourceBundle: Bundle = .main
-    ) {
+    ) async {
         guard !isLoaded else { return }
+        await reload(resourceName: resourceName, from: resourceBundle)
+    }
+
+    /// Decodes the bundled JSON off the main actor. Map appear used to do this inline.
+    func reload(
+        resourceName: String = "SensorAtlasBundle",
+        from resourceBundle: Bundle = .main
+    ) async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
         do {
-            bundle = try Self.loadBundle(from: resourceBundle, resourceName: resourceName)
+            let name = resourceName
+            let loaded = try await Task.detached(priority: .userInitiated) {
+                try SensorAtlasStore.loadBundle(from: resourceBundle, resourceName: name)
+            }.value
+            bundle = loaded
             isLoaded = true
             loadError = nil
         } catch {
@@ -29,6 +44,7 @@ final class SensorAtlasStore {
     func applyLoadedBundle(_ bundle: SensorAtlasBundle) {
         self.bundle = bundle
         isLoaded = true
+        isLoading = false
         loadError = nil
     }
 
@@ -43,19 +59,27 @@ final class SensorAtlasStore {
         let maxLat = region.center.latitude + halfLat
         let minLon = region.center.longitude - halfLon
         let maxLon = region.center.longitude + halfLon
-        let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
+        let centerLat = region.center.latitude
+        let centerLon = region.center.longitude
         return sensors
             .filter {
                 $0.latitude >= minLat && $0.latitude <= maxLat
                     && $0.longitude >= minLon && $0.longitude <= maxLon
             }
-            .sorted {
-                let d0 = center.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude))
-                let d1 = center.distance(from: CLLocation(latitude: $1.latitude, longitude: $1.longitude))
-                return d0 < d1
+            .map { sensor in
+                (
+                    sensor,
+                    GeoDistance.meters(
+                        fromLatitude: centerLat,
+                        longitude: centerLon,
+                        toLatitude: sensor.latitude,
+                        longitude: sensor.longitude
+                    )
+                )
             }
+            .sorted { $0.1 < $1.1 }
             .prefix(limit)
-            .map { $0 }
+            .map(\.0)
     }
 
     nonisolated static func loadBundle(

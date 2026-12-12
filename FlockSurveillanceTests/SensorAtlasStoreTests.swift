@@ -66,6 +66,22 @@ final class SensorAtlasStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedLoadCanRetry() async {
+        let store = SensorAtlasStore()
+        await store.reload(resourceName: "DoesNotExistSensorAtlasBundle")
+        XCTAssertFalse(store.isLoaded)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertNotNil(store.loadError)
+        XCTAssertNil(store.bundle)
+
+        await store.loadIfNeeded()
+        XCTAssertTrue(store.isLoaded)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertNil(store.loadError)
+        XCTAssertEqual(store.bundle?.sensors.isEmpty, false)
+    }
+
+    @MainActor
     func testViewportFilterSortsByDistanceAndCaps() {
         let store = SensorAtlasStore()
         var sensors: [PublicSensor] = []

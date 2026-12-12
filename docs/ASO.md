@@ -88,11 +88,11 @@ Built on OpenStreetMap community data (the same public dataset as DeFlock) plus 
 Not affiliated with Flock Safety. Civic transparency mapping — not a radar detector.
 ```
 
-### What's New (this release)
+### What's New (this release — 1.9.8)
 
 ```
-• Store screenshots now lead with “How mapped is this road?”
-• Sharing Network: Mid-South sample of organizations listed as sharing with (portal) — not full reach (bundled snapshot; incomplete by nature; not live vendor data)
+• Map opens smoother. Traffic-cam and entrance data load off the main thread
+• Gold traffic pins stay nearest-first without extra work while you pan
 • Same honesty: phone near mapped OSM pins — not plate reads
 ```
 

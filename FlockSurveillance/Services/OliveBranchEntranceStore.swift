@@ -8,14 +8,30 @@ final class OliveBranchEntranceStore {
     private(set) var bundle: OliveBranchEntranceBundle?
     private(set) var loadError: String?
     private(set) var isLoaded = false
+    private(set) var isLoading = false
 
     func loadIfNeeded(
         resourceName: String = "OliveBranchEntranceBundle",
         from resourceBundle: Bundle = .main
-    ) {
+    ) async {
         guard !isLoaded else { return }
+        await reload(resourceName: resourceName, from: resourceBundle)
+    }
+
+    /// Decodes the bundled JSON off the main actor. Map appear used to do this inline.
+    func reload(
+        resourceName: String = "OliveBranchEntranceBundle",
+        from resourceBundle: Bundle = .main
+    ) async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
         do {
-            bundle = try Self.loadBundle(from: resourceBundle, resourceName: resourceName)
+            let name = resourceName
+            let loaded = try await Task.detached(priority: .userInitiated) {
+                try OliveBranchEntranceStore.loadBundle(from: resourceBundle, resourceName: name)
+            }.value
+            bundle = loaded
             isLoaded = true
             loadError = nil
         } catch {
@@ -29,6 +45,7 @@ final class OliveBranchEntranceStore {
     func applyLoadedBundle(_ bundle: OliveBranchEntranceBundle) {
         self.bundle = bundle
         isLoaded = true
+        isLoading = false
         loadError = nil
     }
 

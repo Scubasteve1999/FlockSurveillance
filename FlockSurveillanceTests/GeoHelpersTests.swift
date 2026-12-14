@@ -413,6 +413,26 @@ final class GeoHelpersTests: XCTestCase {
         XCTAssertFalse(GeoHelpers.shouldCommitPlaceScore(cameraCount: 0, settled: settled))
     }
 
+    func testLaunchRegionCentersOnUserOnce() throws {
+        let seattle = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let region = try XCTUnwrap(
+            GeoHelpers.launchRegion(userCoordinate: seattle, alreadyPlaced: false, positionedByUser: false)
+        )
+        XCTAssertEqual(region.center.latitude, seattle.latitude, accuracy: 0.0001)
+        XCTAssertEqual(region.center.longitude, seattle.longitude, accuracy: 0.0001)
+
+        // A link, the location button or an earlier fix already placed the map.
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: seattle, alreadyPlaced: true, positionedByUser: false))
+        // The user panned before GPS arrived.
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: seattle, alreadyPlaced: false, positionedByUser: true))
+    }
+
+    func testLaunchRegionKeepsPlaceholderWithoutUsableGPS() {
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: nil, alreadyPlaced: false, positionedByUser: false))
+        let garbage = CLLocationCoordinate2D(latitude: 999, longitude: 999)
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: garbage, alreadyPlaced: false, positionedByUser: false))
+    }
+
     func testUnionRegionIsQueriedTilesNotScheduledViewport() throws {
         let centerTile = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 39.8, longitude: -98.5),

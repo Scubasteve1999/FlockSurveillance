@@ -252,4 +252,58 @@ final class CoverageConfidenceTests: XCTestCase {
         XCTAssertTrue(cachedWhileRefresh.instrumentLine.hasPrefix("Cached"))
         XCTAssertFalse(cachedWhileRefresh.instrumentLine.contains("Loading"))
     }
+
+    // MARK: - Density reading: zero pins is only Clear after a covering fetch
+
+    private func reading(
+        pins: Int = 0,
+        isLoading: Bool = false,
+        isSeeding: Bool = false,
+        isServingStale: Bool = false,
+        lastError: String? = nil,
+        hasViewportFetch: Bool = false
+    ) -> DensityReading {
+        CoverageConfidence.make(
+            visibleCount: pins,
+            facingPercent: 0,
+            isLoading: isLoading,
+            isSeeding: isSeeding,
+            isServingStale: isServingStale,
+            lastError: lastError,
+            lastSuccessfulFetchAt: nil,
+            hasViewportFetch: hasViewportFetch
+        ).densityReading
+    }
+
+    func testFailedFetchWithNoPinsIsNeverClear() {
+        // Overpass 429 / 502 / timeout with an empty cache, then with cached pins elsewhere.
+        XCTAssertEqual(reading(lastError: "Too many requests"), .noData)
+        XCTAssertEqual(reading(isServingStale: true, lastError: "Too many requests"), .noData)
+        // A failure still reads as unknown when an older fetch covered this viewport.
+        XCTAssertEqual(reading(lastError: "Timed out", hasViewportFetch: true), .noData)
+        XCTAssertEqual(reading(isServingStale: true), .noData)
+        XCTAssertNil(reading(lastError: "Too many requests").level)
+        XCTAssertEqual(DensityReading.noData.label, "No data")
+    }
+
+    func testPendingFetchWithNoPinsReadsChecking() {
+        XCTAssertEqual(reading(), .checking, "Before the first fetch starts")
+        XCTAssertEqual(reading(isLoading: true), .checking)
+        XCTAssertEqual(reading(isSeeding: true), .checking)
+        XCTAssertNil(reading(isLoading: true).level)
+    }
+
+    func testCoveringFetchWithNoPinsIsClear() {
+        XCTAssertEqual(reading(hasViewportFetch: true), .known(.clear))
+        XCTAssertEqual(reading(hasViewportFetch: true).label, PinDensity.clear.label)
+    }
+
+    func testVisiblePinsKeepTheirDensityWhateverTheFetchState() {
+        for count in [1, 5, 15, 30] {
+            let expected = DensityReading.known(PinDensity(count: count, scale: .inView))
+            XCTAssertEqual(reading(pins: count, hasViewportFetch: true), expected)
+            XCTAssertEqual(reading(pins: count, isLoading: true), expected)
+            XCTAssertEqual(reading(pins: count, isServingStale: true, lastError: "Timed out"), expected)
+        }
+    }
 }

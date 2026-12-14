@@ -129,6 +129,22 @@ enum GeoHelpers {
         cameraCount > 0 || settled
     }
 
+    /// Where the map should jump once GPS is known after launch, or nil to leave it alone.
+    /// Memphis is only the placeholder until then; never move a map the user or a link has placed.
+    static func launchRegion(
+        userCoordinate: CLLocationCoordinate2D?,
+        alreadyPlaced: Bool,
+        positionedByUser: Bool
+    ) -> MKCoordinateRegion? {
+        guard !alreadyPlaced, !positionedByUser,
+              let userCoordinate, isValidMapCoordinate(userCoordinate)
+        else { return nil }
+        return MKCoordinateRegion(
+            center: userCoordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+        )
+    }
+
     static func isRegionTooLargeForFullFetch(_ region: MKCoordinateRegion) -> Bool {
         dominantSpan(region) > maxTileableSpanDegrees
     }

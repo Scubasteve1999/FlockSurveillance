@@ -2,6 +2,28 @@ import CoreLocation
 import Foundation
 import MapKit
 
+/// What the map may say about density in view. Zero pins only reads as Clear once a fetch has
+/// covered the viewport; a failed or pending fetch is an unknown, never a Clear.
+enum DensityReading: Equatable {
+    case known(PinDensity)
+    case checking
+    case noData
+
+    /// Nil while the pin count can't be trusted.
+    var level: PinDensity? {
+        if case .known(let density) = self { return density }
+        return nil
+    }
+
+    var label: String {
+        switch self {
+        case .known(let density): return density.label
+        case .checking: return "Checking"
+        case .noData: return "No data"
+        }
+    }
+}
+
 /// Viewport trust readout for the radar instrument.
 struct CoverageConfidence: Equatable {
     enum FetchState: Equatable {
@@ -16,6 +38,7 @@ struct CoverageConfidence: Equatable {
     let facingPercent: Int
     let state: FetchState
     let freshnessShort: String?
+    let densityReading: DensityReading
 
     /// Two-line instrument readout, e.g. `Fetched · 42 mapped pins · 3m` / `18% of mapped pins have a direction tag`.
     /// The percentage is the share of viewport OSM pins that have a direction tag — not coverage, not heading toward the user.
@@ -111,8 +134,30 @@ struct CoverageConfidence: Equatable {
             visibleCount: visibleCount,
             facingPercent: facingPercent,
             state: state,
-            freshnessShort: shortFreshness(from: lastSuccessfulFetchAt, now: now)
+            freshnessShort: shortFreshness(from: lastSuccessfulFetchAt, now: now),
+            densityReading: densityReading(
+                visibleCount: visibleCount,
+                state: state,
+                isServingStale: isServingStale
+            )
         )
+    }
+
+    private static func densityReading(
+        visibleCount: Int,
+        state: FetchState,
+        isServingStale: Bool
+    ) -> DensityReading {
+        guard visibleCount == 0 else {
+            return .known(PinDensity(count: visibleCount, scale: .inView))
+        }
+        switch state {
+        case .fetched: return .known(.clear)
+        case .loading, .seeding: return .checking
+        // Not serving stale means nothing failed: this viewport's fetch just hasn't started yet.
+        case .stale: return isServingStale ? .noData : .checking
+        case .error: return .noData
+        }
     }
 
     /// Refuse absent diffs when the remote set looks like a truncated mirror vs known density.

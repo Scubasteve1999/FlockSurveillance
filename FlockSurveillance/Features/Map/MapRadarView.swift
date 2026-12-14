@@ -39,6 +39,9 @@ struct MapRadarView: View {
     @State private var showBootBanner = false
     /// One-time setup guard: the Map stays mounted across tab switches.
     @State private var didBootstrap = false
+    /// True once the app has put the map somewhere on purpose (GPS at launch, a link, the
+    /// location button), so a later GPS fix never yanks it away.
+    @State private var didPlaceMap = false
     @State private var lastInWatchedZone = false
     @State private var visibleRegion: MKCoordinateRegion?
     /// Off-main viewport/proximity results; the only source for pin counts, clusters and nearest.
@@ -257,7 +260,10 @@ struct MapRadarView: View {
     private var mapChrome: some View {
         VStack(spacing: 10) {
             if showBootBanner {
-                OverwatchBootBanner(visibleCount: camerasInViewCount) {
+                OverwatchBootBanner(
+                    visibleCount: camerasInViewCount,
+                    density: coverageConfidence.densityReading
+                ) {
                     showBootBanner = false
                 }
             }
@@ -475,9 +481,7 @@ struct MapRadarView: View {
     }
 
     private func handleLocationKeyChange() {
-        if visibleRegion == nil {
-            bootstrapRegion()
-        }
+        bootstrapRegion()
         maybeAutoShowPlaceScore()
         maybeAutoEnableSensorAtlas()
         maybeAutoEnableEntrances()
@@ -742,6 +746,7 @@ struct MapRadarView: View {
                     tint: AppTheme.accent,
                     label: "Center on my location"
                 ) {
+                    didPlaceMap = true
                     withAnimation(.easeInOut(duration: 0.25)) {
                         position = .userLocation(fallback: .automatic)
                     }
@@ -874,13 +879,16 @@ struct MapRadarView: View {
         }
     }
 
+    /// Opens on the user as soon as GPS is known; Memphis is only the placeholder before that.
     private func bootstrapRegion() {
-        if let location = locationManager.location {
-            let region = MKCoordinateRegion(
-                center: location.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
-            )
+        if let region = GeoHelpers.launchRegion(
+            userCoordinate: locationManager.location?.coordinate,
+            alreadyPlaced: didPlaceMap,
+            positionedByUser: position.positionedByUser
+        ) {
+            didPlaceMap = true
             visibleRegion = region
+            position = .region(region)
             repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
         } else if visibleRegion == nil {
             let region = MKCoordinateRegion(
@@ -987,8 +995,7 @@ struct MapRadarView: View {
             presentScore(
                 at: coordinate,
                 scheduleFetch: true,
-                burnAutoShowWhenSettled: true,
-                publishOptimisticClear: false
+                burnAutoShowWhenSettled: true
             )
         } else if pendingAutoShowBurn, score.cameraCount > 0 {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -1027,8 +1034,7 @@ struct MapRadarView: View {
         at coordinate: CLLocationCoordinate2D,
         scheduleFetch: Bool,
         moveCamera: Bool = false,
-        burnAutoShowWhenSettled: Bool = false,
-        publishOptimisticClear: Bool = true
+        burnAutoShowWhenSettled: Bool = false
     ) {
         let region = MKCoordinateRegion(
             center: coordinate,
@@ -1039,6 +1045,7 @@ struct MapRadarView: View {
             pendingAutoShowBurn = true
         }
         if moveCamera {
+            didPlaceMap = true
             withAnimation(.easeInOut(duration: 0.35)) {
                 position = .region(region)
                 visibleRegion = region
@@ -1049,10 +1056,14 @@ struct MapRadarView: View {
             radiusMeters: placeScoreRadius,
             isPersonal: isPersonalScoreCoordinate(coordinate)
         )
-        if publishOptimisticClear || score.cameraCount > 0 {
-            withAnimation(.easeInOut(duration: 0.25)) {
-                placeScore = score
-            }
+        // Zero pins before a fetch covers this spot is unknown, not Clear. Hold the card;
+        // `refreshPendingScoreIfNeeded` shows it once the fetch settles.
+        let canShow = GeoHelpers.shouldCommitPlaceScore(
+            cameraCount: score.cameraCount,
+            settled: repository.hasSettledFetch(covering: coordinate)
+        )
+        withAnimation(.easeInOut(duration: 0.25)) {
+            placeScore = canShow ? score : nil
         }
         if scheduleFetch {
             repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
@@ -1093,7 +1104,8 @@ struct MapRadarView: View {
 
         // Clear only after a successful covering fetch completes.
         guard allowClear, settled else {
-            if settled {
+            // Keep a zero-pin score pending: the loading change that follows publishes its Clear.
+            if settled, score.cameraCount > 0 {
                 pendingScoreCoordinate = nil
             }
             return

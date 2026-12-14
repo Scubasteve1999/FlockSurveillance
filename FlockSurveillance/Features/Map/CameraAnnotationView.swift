@@ -33,6 +33,13 @@ struct CameraAnnotationView: View {
     }
 }
 
+extension DensityReading {
+    /// Neutral while the count can't be trusted — green would read as Clear.
+    var color: Color { level?.color ?? AppTheme.mutedForeground }
+
+    var fill: CGFloat { level?.fill ?? 0 }
+}
+
 struct RadarHUD: View {
     let visibleCount: Int
     let nearestMeters: CLLocationDistance?
@@ -53,10 +60,8 @@ struct RadarHUD: View {
     @State private var zonePulse = false
     @State private var sweepAngle: Double = 0
 
-    /// The one density word on the map: pins in view.
-    private var density: PinDensity {
-        PinDensity(count: visibleCount, scale: .inView)
-    }
+    /// The one density word on the map: pins in view, or why that isn't known yet.
+    private var density: DensityReading { confidence.densityReading }
 
     /// Ring and meter color — the density color, or neutral while density is deferred.
     private var densityTint: Color { showsDensity ? density.color : AppTheme.mutedForeground }
@@ -81,6 +86,12 @@ struct RadarHUD: View {
         showsDensity ? ", \(density.label) density" : ""
     }
 
+    private var inViewPhrase: String {
+        density.level == nil
+            ? "Mapped pins in view: \(density.label)"
+            : "\(visibleCountLabel) in view\(densityPhrase)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
@@ -88,8 +99,8 @@ struct RadarHUD: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(
                         inWatchedZone
-                            ? "Pin zone. \(visibleCountLabel) in view\(densityPhrase). Phone near mapped ALPR pins, not a plate-read alert."
-                            : "\(visibleCountLabel) in view\(densityPhrase)"
+                            ? "Pin zone. \(inViewPhrase). Phone near mapped ALPR pins, not a plate-read alert."
+                            : inViewPhrase
                     )
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -233,6 +244,11 @@ struct RadarHUD: View {
                 ringProgress = targetRing
             }
         }
+        .onChange(of: density) { _, _ in
+            withAnimation(.easeInOut(duration: 0.45)) {
+                ringProgress = targetRing
+            }
+        }
         .onChange(of: nearestMeters) { _, _ in
             withAnimation(.easeInOut(duration: 0.35)) {
                 ringProgress = targetRing
@@ -292,7 +308,7 @@ struct RadarHUD: View {
     private var tacticalDial: some View {
         ZStack {
             // Outer glow when hot
-            if inWatchedZone || density >= .heavy {
+            if inWatchedZone || (density.level ?? .clear) >= .heavy {
                 Circle()
                     .fill(levelColor.opacity(zonePulse ? 0.22 : 0.08))
                     .frame(width: 118, height: 118)
@@ -337,7 +353,7 @@ struct RadarHUD: View {
             }
 
             VStack(spacing: 1) {
-                Text("\(visibleCount)")
+                Text(density.level == nil ? "—" : "\(visibleCount)")
                     .font(.system(size: 30, weight: .black, design: .rounded))
                     .foregroundStyle(AppTheme.foreground)
                     .contentTransition(.numericText())

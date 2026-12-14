@@ -91,6 +91,8 @@ Not affiliated with Flock Safety. Civic transparency mapping — not a radar det
 ### What's New (this release — 1.9.8)
 
 ```
+• Map opens on your location instead of Memphis
+• Fixed: the map could say Clear when pin data had not loaded. It now says Checking or No data
 • Map opens smoother. Traffic-cam and entrance data load off the main thread
 • Gold traffic pins stay nearest-first without extra work while you pan
 • Same honesty: phone near mapped OSM pins — not plate reads

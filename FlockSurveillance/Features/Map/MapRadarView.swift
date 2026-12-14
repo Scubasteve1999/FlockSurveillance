@@ -341,7 +341,7 @@ struct MapRadarView: View {
                         computePlaceScore()
                     },
                     onShare: { sharePlaceScore(placeScore) },
-                    onClose: { self.placeScore = nil }
+                    onClose: { dismissPlaceScore() }
                 )
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -378,11 +378,15 @@ struct MapRadarView: View {
             Task { await sensorAtlasStore.loadIfNeeded() }
             Task { await entranceStore.loadIfNeeded() }
             bootstrapRegion()
-        } else if let region = visibleRegion,
-                  repository.lastFetchedRegion == nil,
-                  !repository.isLoading,
-                  !repository.isFetchPending {
-            repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+        } else if let region = visibleRegion {
+            let fetchedCovers = repository.lastFetchedRegion.map {
+                GeoHelpers.region($0, covers: region)
+            } ?? false
+            let activeCovers = (repository.isLoading || repository.isFetchPending)
+                && (repository.lastRegion.map { GeoHelpers.region($0, covers: region) } ?? false)
+            if !fetchedCovers, !activeCovers {
+                repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+            }
         }
         startPulseIfNeeded()
         maybeAutoEnableSensorAtlas()
@@ -825,7 +829,7 @@ struct MapRadarView: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 showCityRankings.toggle()
-                                if showCityRankings { placeScore = nil }
+                                if showCityRankings { dismissPlaceScore() }
                             }
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         } label: {
@@ -997,6 +1001,12 @@ struct MapRadarView: View {
         case 2...4: return 140
         default: return 200
         }
+    }
+
+    private func dismissPlaceScore() {
+        placeScore = nil
+        pendingScoreCoordinate = nil
+        pendingAutoShowBurn = false
     }
 
     private func computePlaceScore() {

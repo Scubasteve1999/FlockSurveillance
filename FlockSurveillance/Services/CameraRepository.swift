@@ -398,7 +398,6 @@ final class CameraRepository {
     }
 
     func clearCache() {
-        let regionToReload = lastRegion
         debounceTask?.cancel()
         fetchGeneration += 1
         isFetchPending = false
@@ -432,11 +431,7 @@ final class CameraRepository {
         WidgetBridge.writeNearbySnapshot(from: [])
         Task { [weak self] in
             await store.clearAll()
-            guard let self else { return }
-            self.startSeedIfNeeded()
-            if let regionToReload, self.lastRegion == nil {
-                self.scheduleFetch(for: regionToReload, delayNanoseconds: 100_000_000)
-            }
+            self?.startSeedIfNeeded()
         }
     }
 

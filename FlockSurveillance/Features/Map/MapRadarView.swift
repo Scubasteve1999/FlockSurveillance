@@ -378,6 +378,11 @@ struct MapRadarView: View {
             Task { await sensorAtlasStore.loadIfNeeded() }
             Task { await entranceStore.loadIfNeeded() }
             bootstrapRegion()
+        } else if let region = visibleRegion,
+                  repository.lastFetchedRegion == nil,
+                  !repository.isLoading,
+                  !repository.isFetchPending {
+            repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
         }
         startPulseIfNeeded()
         maybeAutoEnableSensorAtlas()
@@ -895,8 +900,11 @@ struct MapRadarView: View {
             alreadyPlaced: didPlaceMap,
             positionedByUser: position.positionedByUser
         ) {
+            let hadAutoShow = pendingAutoShowBurn || autoShownBeforeLaunchPlacement
+            let hadManualPlaceScore = !hadAutoShow && (placeScore != nil || pendingScoreCoordinate != nil)
             didPlaceMap = true
-            // Any Place Score queued or shown before GPS belonged to Home or the Memphis placeholder.
+            // Any pre-GPS Place Score belonged to Home, Memphis, or a stale fix — discard
+            // auto-show so `maybeAutoShowPlaceScore` retries on GPS, and re-score manual requests.
             placeScore = nil
             pendingScoreCoordinate = nil
             pendingAutoShowBurn = false
@@ -906,7 +914,11 @@ struct MapRadarView: View {
             }
             visibleRegion = region
             position = .region(region)
-            repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+            if hadManualPlaceScore {
+                presentScore(at: region.center, scheduleFetch: true)
+            } else {
+                repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+            }
             return true
         } else if visibleRegion == nil {
             let region = MKCoordinateRegion(
@@ -1067,8 +1079,9 @@ struct MapRadarView: View {
             span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.12)
         )
         pendingScoreCoordinate = coordinate
-        if burnAutoShowWhenSettled {
-            pendingAutoShowBurn = true
+        pendingAutoShowBurn = burnAutoShowWhenSettled
+        if !burnAutoShowWhenSettled {
+            autoShownBeforeLaunchPlacement = false
         }
         if moveCamera {
             didPlaceMap = true

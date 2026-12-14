@@ -86,6 +86,8 @@ struct CoverageConfidence: Equatable {
         lastError: String?,
         lastSuccessfulFetchAt: Date?,
         hasViewportFetch: Bool,
+        isFetchPending: Bool = false,
+        lastFetchFailed: Bool = false,
         now: Date = .now
     ) -> CoverageConfidence {
         make(
@@ -97,6 +99,8 @@ struct CoverageConfidence: Equatable {
             lastError: lastError,
             lastSuccessfulFetchAt: lastSuccessfulFetchAt,
             hasViewportFetch: hasViewportFetch,
+            isFetchPending: isFetchPending,
+            lastFetchFailed: lastFetchFailed,
             now: now
         )
     }
@@ -111,17 +115,19 @@ struct CoverageConfidence: Equatable {
         lastError: String?,
         lastSuccessfulFetchAt: Date?,
         hasViewportFetch: Bool,
+        isFetchPending: Bool = false,
+        lastFetchFailed: Bool = false,
         now: Date = .now
     ) -> CoverageConfidence {
         let state: FetchState
         let hasPins = visibleCount > 0
         // Pins already on screen are never "Loading" — that footer flickered as
         // `Loading · 116 pins` during refresh. Fetched / cached / error only.
-        if isLoading && !hasPins {
+        if (isLoading || isFetchPending) && !hasPins {
             state = .loading
         } else if isSeeding && !hasPins {
             state = .seeding
-        } else if lastError != nil, !isServingStale || !hasPins {
+        } else if (lastError != nil || lastFetchFailed), !isServingStale || !hasPins {
             state = .error
         } else if isServingStale || !hasViewportFetch {
             // Cold cache / seed-only / failed-fetch fallback — not a fresh viewport fetch.
@@ -138,7 +144,8 @@ struct CoverageConfidence: Equatable {
             densityReading: densityReading(
                 visibleCount: visibleCount,
                 state: state,
-                isServingStale: isServingStale
+                isServingStale: isServingStale,
+                hasCompletedFetch: lastSuccessfulFetchAt != nil
             )
         )
     }
@@ -146,7 +153,8 @@ struct CoverageConfidence: Equatable {
     private static func densityReading(
         visibleCount: Int,
         state: FetchState,
-        isServingStale: Bool
+        isServingStale: Bool,
+        hasCompletedFetch: Bool
     ) -> DensityReading {
         guard visibleCount == 0 else {
             return .known(PinDensity(count: visibleCount, scale: .inView))
@@ -154,8 +162,10 @@ struct CoverageConfidence: Equatable {
         switch state {
         case .fetched: return .known(.clear)
         case .loading, .seeding: return .checking
-        // Not serving stale means nothing failed: this viewport's fetch just hasn't started yet.
-        case .stale: return isServingStale ? .noData : .checking
+        // Before any fetch has completed (and nothing failed), treat as checking.
+        // Once a fetch has completed without covering this viewport (partial zoom, Place Score, AR),
+        // nothing is in flight so report No data instead of sticking on Checking.
+        case .stale: return (isServingStale || hasCompletedFetch) ? .noData : .checking
         case .error: return .noData
         }
     }

@@ -433,6 +433,56 @@ final class GeoHelpersTests: XCTestCase {
         XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: garbage, alreadyPlaced: false, positionedByUser: false))
     }
 
+    func testLaunchRegionRejectsStaleOrInvalidLocationFix() throws {
+        let now = Date()
+        let seattle = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let fresh = CLLocation(
+            coordinate: seattle,
+            altitude: 0,
+            horizontalAccuracy: 10,
+            verticalAccuracy: 10,
+            timestamp: now.addingTimeInterval(-5)
+        )
+        let stale = CLLocation(
+            coordinate: seattle,
+            altitude: 0,
+            horizontalAccuracy: 10,
+            verticalAccuracy: 10,
+            timestamp: now.addingTimeInterval(-(GeoHelpers.maxLaunchFixAge + 5))
+        )
+        let invalidAccuracy = CLLocation(
+            coordinate: seattle,
+            altitude: 0,
+            horizontalAccuracy: -1,
+            verticalAccuracy: -1,
+            timestamp: now
+        )
+
+        let region = try XCTUnwrap(
+            GeoHelpers.launchRegion(location: fresh, alreadyPlaced: false, positionedByUser: false, now: now)
+        )
+        XCTAssertEqual(region.center.latitude, seattle.latitude, accuracy: 0.0001)
+        XCTAssertNil(GeoHelpers.launchRegion(location: stale, alreadyPlaced: false, positionedByUser: false, now: now))
+        XCTAssertNil(GeoHelpers.launchRegion(location: invalidAccuracy, alreadyPlaced: false, positionedByUser: false, now: now))
+    }
+
+    func testRegionCoversRejectsPartialCenterTileAndAcceptsFullTiledViewport() throws {
+        let metro = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 35.1495, longitude: -90.0490),
+            span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.12)
+        )
+        let metroFetched = try XCTUnwrap(GeoHelpers.unionRegion(of: GeoHelpers.queryTiles(for: metro)))
+        XCTAssertTrue(GeoHelpers.region(metroFetched, covers: metro))
+
+        let wide = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 35.1495, longitude: -90.0490),
+            span: MKCoordinateSpan(latitudeDelta: 4.0, longitudeDelta: 4.0)
+        )
+        let centerTileOnly = try XCTUnwrap(GeoHelpers.unionRegion(of: GeoHelpers.queryTiles(for: wide)))
+        XCTAssertTrue(GeoHelpers.region(centerTileOnly, contains: wide.center))
+        XCTAssertFalse(GeoHelpers.region(centerTileOnly, covers: wide))
+    }
+
     func testUnionRegionIsQueriedTilesNotScheduledViewport() throws {
         let centerTile = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 39.8, longitude: -98.5),

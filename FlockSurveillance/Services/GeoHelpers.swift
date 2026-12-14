@@ -106,6 +106,19 @@ enum GeoHelpers {
             && coordinate.longitude >= lonMin && coordinate.longitude <= lonMax
     }
 
+    /// True when `outer` covers all four edges of `inner` (with tolerance for float/grid rounding).
+    static func region(_ outer: MKCoordinateRegion, covers inner: MKCoordinateRegion) -> Bool {
+        let tolerance = 1e-5
+        let outerLatHalf = abs(outer.span.latitudeDelta) / 2
+        let outerLonHalf = abs(outer.span.longitudeDelta) / 2
+        let innerLatHalf = abs(inner.span.latitudeDelta) / 2
+        let innerLonHalf = abs(inner.span.longitudeDelta) / 2
+        return inner.center.latitude - innerLatHalf >= outer.center.latitude - outerLatHalf - tolerance
+            && inner.center.latitude + innerLatHalf <= outer.center.latitude + outerLatHalf + tolerance
+            && inner.center.longitude - innerLonHalf >= outer.center.longitude - outerLonHalf - tolerance
+            && inner.center.longitude + innerLonHalf <= outer.center.longitude + outerLonHalf + tolerance
+    }
+
     /// Finite lat/lon in valid geographic range (rejects deep-link garbage).
     static func isValidMapCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
         CLLocationCoordinate2DIsValid(coordinate)
@@ -127,6 +140,28 @@ enum GeoHelpers {
     /// Publish / burn auto Place Score when we have nearby cameras or a settled Clear.
     static func shouldCommitPlaceScore(cameraCount: Int, settled: Bool) -> Bool {
         cameraCount > 0 || settled
+    }
+
+    /// Maximum age of a GPS fix eligible to auto-center the map at launch (rejects stale cached fixes).
+    static let maxLaunchFixAge: TimeInterval = 60
+
+    /// Where the map should jump once fresh GPS is known after launch, or nil to leave it alone.
+    /// Memphis is only the placeholder until then; never move a map the user or a link has placed.
+    static func launchRegion(
+        location: CLLocation?,
+        alreadyPlaced: Bool,
+        positionedByUser: Bool,
+        now: Date = .now
+    ) -> MKCoordinateRegion? {
+        guard let location,
+              location.horizontalAccuracy >= 0,
+              now.timeIntervalSince(location.timestamp) <= maxLaunchFixAge
+        else { return nil }
+        return launchRegion(
+            userCoordinate: location.coordinate,
+            alreadyPlaced: alreadyPlaced,
+            positionedByUser: positionedByUser
+        )
     }
 
     /// Where the map should jump once GPS is known after launch, or nil to leave it alone.

@@ -72,6 +72,8 @@ struct MapRadarView: View {
     @State private var pendingScoreCoordinate: CLLocationCoordinate2D?
     /// When true, burn `hasAutoShownPlaceScore` only after pending score settles.
     @State private var pendingAutoShowBurn = false
+    /// True if auto-show burned on Home before launch GPS recentered the map.
+    @State private var autoShownBeforeLaunchPlacement = false
     @State private var showARCameraSight = false
     @State private var showSharingNetwork = false
     /// Banner after auto-enabling Traffic cams in Madison / Milwaukee.
@@ -121,7 +123,7 @@ struct MapRadarView: View {
             guard let visible = visibleRegion,
                   let fetched = repository.lastFetchedRegion
             else { return false }
-            return GeoHelpers.region(fetched, contains: visible.center)
+            return GeoHelpers.region(fetched, covers: visible)
         }()
         return CoverageConfidence.make(
             visibleCount: snapshot.inViewCount,
@@ -131,7 +133,9 @@ struct MapRadarView: View {
             isServingStale: repository.isServingStale,
             lastError: repository.lastError,
             lastSuccessfulFetchAt: repository.lastSuccessfulFetchAt,
-            hasViewportFetch: hasViewportFetch
+            hasViewportFetch: hasViewportFetch,
+            isFetchPending: repository.isFetchPending,
+            lastFetchFailed: repository.lastFetchFailed
         )
     }
 
@@ -421,6 +425,9 @@ struct MapRadarView: View {
     /// Location ticks rebuild only on meaningful movement; the nearest lookup is cheap and
     /// proximity haptics want it fresh, so this skips the debounce.
     private func handleSnapshotLocation(_ location: CLLocation?) {
+        if !didPlaceMap, bootstrapRegion() {
+            maybeAutoShowPlaceScore()
+        }
         guard let coordinate = location?.coordinate else { return }
         if let last = lastSnapshotUser,
            GeoDistance.meters(
@@ -879,17 +886,28 @@ struct MapRadarView: View {
         }
     }
 
-    /// Opens on the user as soon as GPS is known; Memphis is only the placeholder before that.
-    private func bootstrapRegion() {
+    /// Opens on the user as soon as fresh GPS is known; Memphis is only the placeholder before that.
+    /// Returns true when the map just recentered onto GPS.
+    @discardableResult
+    private func bootstrapRegion() -> Bool {
         if let region = GeoHelpers.launchRegion(
-            userCoordinate: locationManager.location?.coordinate,
+            location: locationManager.location,
             alreadyPlaced: didPlaceMap,
             positionedByUser: position.positionedByUser
         ) {
             didPlaceMap = true
+            // Any Place Score queued or shown before GPS belonged to Home or the Memphis placeholder.
+            placeScore = nil
+            pendingScoreCoordinate = nil
+            pendingAutoShowBurn = false
+            if autoShownBeforeLaunchPlacement {
+                autoShownBeforeLaunchPlacement = false
+                hasAutoShownPlaceScore = false
+            }
             visibleRegion = region
             position = .region(region)
             repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+            return true
         } else if visibleRegion == nil {
             let region = MKCoordinateRegion(
                 center: GeoHelpers.memphisCoordinate,
@@ -899,6 +917,7 @@ struct MapRadarView: View {
             position = .region(region)
             repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
         }
+        return false
     }
 
     /// In Madison / Milwaukee, turn Traffic cams on by default — unless that metro was opted out.
@@ -1006,8 +1025,7 @@ struct MapRadarView: View {
         // Burn only when we have nearby cameras, or a settled fetch for this spot
         // confirmed a real Clear (not "scheduled region" or failed Overpass).
         if GeoHelpers.shouldCommitPlaceScore(cameraCount: score.cameraCount, settled: settled) {
-            hasAutoShownPlaceScore = true
-            pendingAutoShowBurn = false
+            markAutoShowCommitted()
             withAnimation(.easeInOut(duration: 0.25)) {
                 placeScore = score
             }
@@ -1017,6 +1035,14 @@ struct MapRadarView: View {
         } else if placeScore?.cameraCount == 0 {
             // Hide optimistic false Clear while the covering fetch is still pending.
             placeScore = nil
+        }
+    }
+
+    private func markAutoShowCommitted() {
+        hasAutoShownPlaceScore = true
+        pendingAutoShowBurn = false
+        if !didPlaceMap {
+            autoShownBeforeLaunchPlacement = true
         }
     }
 
@@ -1097,8 +1123,7 @@ struct MapRadarView: View {
                 placeScore = score
             }
             if pendingAutoShowBurn {
-                hasAutoShownPlaceScore = true
-                pendingAutoShowBurn = false
+                markAutoShowCommitted()
             }
         }
 
@@ -1116,8 +1141,7 @@ struct MapRadarView: View {
         }
         pendingScoreCoordinate = nil
         if pendingAutoShowBurn {
-            hasAutoShownPlaceScore = true
-            pendingAutoShowBurn = false
+            markAutoShowCommitted()
         }
     }
 

@@ -13,7 +13,11 @@ final class CameraRepository {
     private(set) var indexVersion = 0
     private var camerasByID: [String: ALPRCamera] = [:]
     private(set) var isLoading = false
+    /// True while a debounced `scheduleFetch` is queued and has not yet started.
+    private(set) var isFetchPending = false
     private(set) var lastError: String?
+    /// True when the latest fetch failed, including oversized failures that clear `lastError`.
+    private(set) var lastFetchFailed = false
     private(set) var coverageHint: String?
     private(set) var lastRegion: MKCoordinateRegion?
     /// Region of the last *successful* Overpass fetch. Used for Place Score
@@ -166,16 +170,25 @@ final class CameraRepository {
         // cleared by an older Overpass response finishing first.
         fetchGeneration += 1
         let generation = fetchGeneration
+        isFetchPending = true
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delayNanoseconds)
-            guard let self, !Task.isCancelled else { return }
-            guard generation == self.fetchGeneration else { return }
+            guard let self else { return }
+            guard !Task.isCancelled, generation == self.fetchGeneration else {
+                if generation == self.fetchGeneration {
+                    self.isFetchPending = false
+                }
+                return
+            }
+            self.isFetchPending = false
             await self.fetch(for: region, generation: generation)
         }
     }
 
     func fetch(for region: MKCoordinateRegion, collapseContinental: Bool = true) async {
         lastRegion = region
+        debounceTask?.cancel()
+        isFetchPending = false
         fetchGeneration += 1
         _ = await fetch(for: region, generation: fetchGeneration, collapseContinental: collapseContinental)
     }
@@ -192,6 +205,8 @@ final class CameraRepository {
         if updateSettledRegion {
             lastRegion = region
         }
+        debounceTask?.cancel()
+        isFetchPending = false
         fetchGeneration += 1
         return await fetch(
             for: region,
@@ -234,6 +249,7 @@ final class CameraRepository {
     ) async -> Set<String>? {
         beginFetch(generation)
         lastError = nil
+        lastFetchFailed = false
 
         let tooLarge = collapseContinental && GeoHelpers.isRegionTooLargeForFullFetch(region)
         coverageHint = tooLarge
@@ -292,6 +308,7 @@ final class CameraRepository {
                 lastFetchedRegion = GeoHelpers.unionRegion(of: tiles)
             }
             lastSuccessfulFetchAt = .now
+            lastFetchFailed = false
             isServingStale = false
             WidgetBridge.writeNearbySnapshot(from: cameras)
             endFetch(generation)
@@ -301,6 +318,7 @@ final class CameraRepository {
             return nil
         } catch {
             if generation == fetchGeneration {
+                lastFetchFailed = true
                 lastError = tooLarge
                     ? nil
                     : error.localizedDescription
@@ -310,7 +328,9 @@ final class CameraRepository {
                 isServingStale = !cameras.isEmpty
                 if cameras.isEmpty {
                     await reloadFromStore()
-                    isServingStale = !cameras.isEmpty
+                    if generation == fetchGeneration {
+                        isServingStale = !cameras.isEmpty
+                    }
                 }
             }
             // Failed fetch must not update lastFetchedRegion (false Clear).
@@ -378,6 +398,8 @@ final class CameraRepository {
     }
 
     func clearCache() {
+        debounceTask?.cancel()
+        isFetchPending = false
         seedTask?.cancel()
         isSeeding = false
         guard let store else {
@@ -385,6 +407,8 @@ final class CameraRepository {
             lastSuccessfulFetchAt = nil
             lastFetchedRegion = nil
             lastRegion = nil
+            lastError = nil
+            lastFetchFailed = false
             AlertCandidateStore.clear()
             WidgetSnapshotStore.clearNearbySnapshot()
             AlertsEngine.shared.clearGeofences()
@@ -396,6 +420,8 @@ final class CameraRepository {
         lastSuccessfulFetchAt = nil
         lastFetchedRegion = nil
         lastRegion = nil
+        lastError = nil
+        lastFetchFailed = false
         isServingStale = false
         coverageHint = nil
         AlertCandidateStore.clear()

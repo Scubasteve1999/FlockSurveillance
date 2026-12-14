@@ -261,7 +261,10 @@ final class CoverageConfidenceTests: XCTestCase {
         isSeeding: Bool = false,
         isServingStale: Bool = false,
         lastError: String? = nil,
-        hasViewportFetch: Bool = false
+        lastSuccessfulFetchAt: Date? = nil,
+        hasViewportFetch: Bool = false,
+        isFetchPending: Bool = false,
+        lastFetchFailed: Bool = false
     ) -> DensityReading {
         CoverageConfidence.make(
             visibleCount: pins,
@@ -270,8 +273,10 @@ final class CoverageConfidenceTests: XCTestCase {
             isSeeding: isSeeding,
             isServingStale: isServingStale,
             lastError: lastError,
-            lastSuccessfulFetchAt: nil,
-            hasViewportFetch: hasViewportFetch
+            lastSuccessfulFetchAt: lastSuccessfulFetchAt,
+            hasViewportFetch: hasViewportFetch,
+            isFetchPending: isFetchPending,
+            lastFetchFailed: lastFetchFailed
         ).densityReading
     }
 
@@ -282,6 +287,9 @@ final class CoverageConfidenceTests: XCTestCase {
         // A failure still reads as unknown when an older fetch covered this viewport.
         XCTAssertEqual(reading(lastError: "Timed out", hasViewportFetch: true), .noData)
         XCTAssertEqual(reading(isServingStale: true), .noData)
+        // Oversized fetch failure clears lastError and has empty cache (isServingStale == false).
+        XCTAssertEqual(reading(lastFetchFailed: true), .noData)
+        XCTAssertEqual(reading(hasViewportFetch: true, lastFetchFailed: true), .noData)
         XCTAssertNil(reading(lastError: "Too many requests").level)
         XCTAssertEqual(DensityReading.noData.label, "No data")
     }
@@ -290,7 +298,13 @@ final class CoverageConfidenceTests: XCTestCase {
         XCTAssertEqual(reading(), .checking, "Before the first fetch starts")
         XCTAssertEqual(reading(isLoading: true), .checking)
         XCTAssertEqual(reading(isSeeding: true), .checking)
+        XCTAssertEqual(reading(lastSuccessfulFetchAt: .now, isFetchPending: true), .checking)
         XCTAssertNil(reading(isLoading: true).level)
+    }
+
+    func testIdleUncoveredViewportAfterCompletedFetchReadsNoData() {
+        // Place Score, AR, or a partial zoomed-out fetch completed without covering this viewport.
+        XCTAssertEqual(reading(lastSuccessfulFetchAt: .now, hasViewportFetch: false), .noData)
     }
 
     func testCoveringFetchWithNoPinsIsClear() {

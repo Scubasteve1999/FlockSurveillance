@@ -247,7 +247,7 @@ struct MapRadarView: View {
             )
             .presentationBackground(AppTheme.background)
         }
-        .fullScreenCover(isPresented: $showARCameraSight) {
+        .fullScreenCover(isPresented: $showARCameraSight, onDismiss: reloadViewportIfNeeded) {
             ARCameraSightView()
         }
         .fullScreenCover(isPresented: $showSharingNetwork) {

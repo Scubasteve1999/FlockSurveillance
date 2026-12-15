@@ -466,6 +466,55 @@ final class GeoHelpersTests: XCTestCase {
         XCTAssertNil(GeoHelpers.launchRegion(location: invalidAccuracy, alreadyPlaced: false, positionedByUser: false, now: now))
     }
 
+    func testLaunchRegionHoldsStillWhilePlacingReport() {
+        let fix = CLLocation(latitude: 47.6062, longitude: -122.3321)
+        XCTAssertNil(
+            GeoHelpers.launchRegion(
+                location: fix, alreadyPlaced: false, positionedByUser: false, isPlacingReport: true
+            )
+        )
+        XCTAssertNotNil(
+            GeoHelpers.launchRegion(
+                location: fix, alreadyPlaced: false, positionedByUser: false, isPlacingReport: false
+            ),
+            "Once placement is cancelled, the launch recenter still applies"
+        )
+    }
+
+    private func notice(
+        pending: Bool = true,
+        automatic: Bool = false,
+        hasScore: Bool = false,
+        settled: Bool = false,
+        fetching: Bool = false
+    ) -> PlaceScoreNotice? {
+        PlaceScoreNotice.make(
+            hasPendingRequest: pending,
+            isAutomatic: automatic,
+            hasScore: hasScore,
+            isSettled: settled,
+            isFetching: fetching
+        )
+    }
+
+    func testPlaceScoreNoticeAnswersATapWithoutData() {
+        XCTAssertEqual(notice(fetching: true), .checking)
+        XCTAssertEqual(notice(fetching: false), .noData, "Failed or replaced: nothing is in flight")
+    }
+
+    func testPlaceScoreNoticeStaysQuietWhenNotNeeded() {
+        XCTAssertNil(notice(pending: false))
+        XCTAssertNil(notice(automatic: true), "First-launch auto score must not report a failure nobody asked about")
+        XCTAssertNil(notice(hasScore: true, fetching: true))
+        XCTAssertNil(notice(settled: true), "The score card is about to publish")
+    }
+
+    func testPlaceScoreNoticeNeverSaysClear() {
+        for notice in [PlaceScoreNotice.checking, .noData] {
+            XCTAssertFalse(notice.text.lowercased().contains("clear"))
+        }
+    }
+
     func testRegionCoversRejectsPartialCenterTileAndAcceptsFullTiledViewport() throws {
         let metro = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 35.1495, longitude: -90.0490),

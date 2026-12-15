@@ -139,6 +139,17 @@ struct MapRadarView: View {
         )
     }
 
+    /// Answers a Place Score request that has no card to show yet.
+    private var placeScoreNotice: PlaceScoreNotice? {
+        PlaceScoreNotice.make(
+            hasPendingRequest: pendingScoreCoordinate != nil,
+            isAutomatic: pendingAutoShowBurn,
+            hasScore: placeScore != nil,
+            isSettled: pendingScoreCoordinate.map(repository.hasSettledFetch(covering:)) ?? false,
+            isFetching: repository.isLoading || repository.isFetchPending
+        )
+    }
+
     private var surveillanceLevel: SurveillanceLevel {
         SurveillanceLevel.compute(
             visibleCount: camerasInViewCount,
@@ -174,6 +185,7 @@ struct MapRadarView: View {
             handleLocationKeyChange()
         }
         .onChange(of: radar.watchModeEnabled) { _, enabled in handleWatchModeChange(enabled) }
+        .onChange(of: isPlacingReport) { _, placing in handlePlacingReportChange(placing) }
         .onChange(of: showHeat) { _, value in showHeatStored = value }
         .onChange(of: showSensorAtlas) { _, value in handleSensorAtlasToggle(value) }
         .onChange(of: showOliveBranchEntrances) { _, value in handleEntranceToggle(value) }
@@ -345,6 +357,12 @@ struct MapRadarView: View {
                 )
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let placeScoreNotice {
+                PlaceScoreNoticeBanner(notice: placeScoreNotice) {
+                    withAnimation(.easeOut(duration: 0.2)) { dismissPlaceScore() }
+                }
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             RadarHUD(
                 visibleCount: camerasInViewCount,
@@ -494,6 +512,13 @@ struct MapRadarView: View {
         lastInWatchedZone = inside
         noteSurveillanceLevel()
         startPulseIfNeeded()
+    }
+
+    /// GPS that arrived mid-placement was held back; recenter now if the map is still unplaced.
+    private func handlePlacingReportChange(_ placing: Bool) {
+        if !placing, bootstrapRegion() {
+            maybeAutoShowPlaceScore()
+        }
     }
 
     private func handleLocationKeyChange() {
@@ -682,6 +707,8 @@ struct MapRadarView: View {
             Button {
                 guard let center = visibleRegion?.center else { return }
                 reportTarget = ReportTarget(coordinate: center)
+                // The user chose this spot; keep the map on it.
+                didPlaceMap = true
                 withAnimation(.easeInOut(duration: 0.25)) {
                     isPlacingReport = false
                 }
@@ -902,7 +929,8 @@ struct MapRadarView: View {
         if let region = GeoHelpers.launchRegion(
             location: locationManager.location,
             alreadyPlaced: didPlaceMap,
-            positionedByUser: position.positionedByUser
+            positionedByUser: position.positionedByUser,
+            isPlacingReport: isPlacingReport
         ) {
             let hadAutoShow = pendingAutoShowBurn || autoShownBeforeLaunchPlacement
             let hadManualPlaceScore = !hadAutoShow && (placeScore != nil || pendingScoreCoordinate != nil)
@@ -1213,6 +1241,35 @@ private struct EntranceLayerBanner: View {
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
                 .stroke(AppTheme.entranceLayerMarker.opacity(0.45), lineWidth: 1)
+        )
+    }
+}
+
+private struct PlaceScoreNoticeBanner: View {
+    let notice: PlaceScoreNotice
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(notice.text)
+                .font(AppTypography.filterChip)
+                .foregroundStyle(AppTheme.foreground)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(AppTheme.mutedForeground)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(12)
+        .background(AppTheme.card.opacity(0.96), in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
+                .stroke(AppTheme.border, lineWidth: 1)
         )
     }
 }

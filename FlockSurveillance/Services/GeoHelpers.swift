@@ -151,6 +151,7 @@ enum GeoHelpers {
         location: CLLocation?,
         alreadyPlaced: Bool,
         positionedByUser: Bool,
+        isPlacingReport: Bool = false,
         now: Date = .now
     ) -> MKCoordinateRegion? {
         guard let location,
@@ -160,18 +161,21 @@ enum GeoHelpers {
         return launchRegion(
             userCoordinate: location.coordinate,
             alreadyPlaced: alreadyPlaced,
-            positionedByUser: positionedByUser
+            positionedByUser: positionedByUser,
+            isPlacingReport: isPlacingReport
         )
     }
 
     /// Where the map should jump once GPS is known after launch, or nil to leave it alone.
-    /// Memphis is only the placeholder until then; never move a map the user or a link has placed.
+    /// Memphis is only the placeholder until then; never move a map the user or a link has placed,
+    /// or one whose crosshair is being used to place a report.
     static func launchRegion(
         userCoordinate: CLLocationCoordinate2D?,
         alreadyPlaced: Bool,
-        positionedByUser: Bool
+        positionedByUser: Bool,
+        isPlacingReport: Bool = false
     ) -> MKCoordinateRegion? {
-        guard !alreadyPlaced, !positionedByUser,
+        guard !alreadyPlaced, !positionedByUser, !isPlacingReport,
               let userCoordinate, isValidMapCoordinate(userCoordinate)
         else { return nil }
         return MKCoordinateRegion(
@@ -597,5 +601,31 @@ struct PlaceScore: Identifiable, Equatable, Hashable {
 
     static func == (lhs: PlaceScore, rhs: PlaceScore) -> Bool {
         lhs.id == rhs.id
+    }
+}
+
+/// What to tell someone who asked for a Place Score that can't be shown yet. Derived from live
+/// fetch state, so a request replaced by a newer fetch still ends instead of checking forever.
+enum PlaceScoreNotice: Equatable {
+    case checking
+    case noData
+
+    var text: String {
+        switch self {
+        case .checking: return "Checking for mapped pins here…"
+        case .noData: return "No pin data for this spot right now, so there's no score yet. Tap Place score to try again."
+        }
+    }
+
+    /// Nil when there is no request waiting, the app asked on its own, or the score can be shown.
+    static func make(
+        hasPendingRequest: Bool,
+        isAutomatic: Bool,
+        hasScore: Bool,
+        isSettled: Bool,
+        isFetching: Bool
+    ) -> PlaceScoreNotice? {
+        guard hasPendingRequest, !isAutomatic, !hasScore, !isSettled else { return nil }
+        return isFetching ? .checking : .noData
     }
 }

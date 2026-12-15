@@ -307,6 +307,25 @@ final class CoverageConfidenceTests: XCTestCase {
         XCTAssertEqual(reading(lastSuccessfulFetchAt: .now, hasViewportFetch: false), .noData)
     }
 
+    func testFailedFetchIsNotHiddenBySeeding() {
+        XCTAssertEqual(reading(isSeeding: true, lastError: "The request timed out."), .noData)
+        XCTAssertEqual(reading(isSeeding: true, lastFetchFailed: true), .noData)
+        // A retry in flight is still a check, not a verdict.
+        XCTAssertEqual(reading(isLoading: true, isSeeding: true, lastFetchFailed: true), .checking)
+    }
+
+    func testCoveringFetchStaysClearWhileSeeding() {
+        XCTAssertEqual(
+            reading(isSeeding: true, lastSuccessfulFetchAt: .now, hasViewportFetch: true),
+            .known(.clear)
+        )
+        // Another metro's seed finishing says nothing about this viewport.
+        XCTAssertEqual(
+            reading(isSeeding: true, lastSuccessfulFetchAt: .now, hasViewportFetch: false),
+            .checking
+        )
+    }
+
     func testCoveringFetchWithNoPinsIsClear() {
         XCTAssertEqual(reading(hasViewportFetch: true), .known(.clear))
         XCTAssertEqual(reading(hasViewportFetch: true).label, PinDensity.clear.label)

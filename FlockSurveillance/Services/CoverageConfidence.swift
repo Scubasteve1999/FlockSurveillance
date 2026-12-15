@@ -125,10 +125,12 @@ struct CoverageConfidence: Equatable {
         // `Loading · 116 pins` during refresh. Fetched / cached / error only.
         if (isLoading || isFetchPending) && !hasPins {
             state = .loading
-        } else if isSeeding && !hasPins {
-            state = .seeding
         } else if (lastError != nil || lastFetchFailed), !isServingStale || !hasPins {
+            // Ahead of seeding: the metro seed runs for minutes and says nothing about this
+            // viewport, so it must not hide that the viewport's own fetch failed.
             state = .error
+        } else if isSeeding && !hasPins && !hasViewportFetch {
+            state = .seeding
         } else if isServingStale || !hasViewportFetch {
             // Cold cache / seed-only / failed-fetch fallback — not a fresh viewport fetch.
             state = .stale

@@ -629,3 +629,26 @@ enum PlaceScoreNotice: Equatable {
         return isFetching ? .checking : .noData
     }
 }
+
+/// Whether the map needs a fetch for its own viewport, given what is loaded and in flight.
+enum ViewportReload: Equatable {
+    case none
+    case now
+    /// Scheduling now would replace an in-flight Place Score fetch; reload once it finishes.
+    case afterScore
+
+    /// - Parameter active: Region of the pending or running fetch, nil when idle.
+    static func decide(
+        viewport: MKCoordinateRegion,
+        fetched: MKCoordinateRegion?,
+        active: MKCoordinateRegion?,
+        pendingScore: CLLocationCoordinate2D?
+    ) -> ViewportReload {
+        if let fetched, GeoHelpers.region(fetched, covers: viewport) { return .none }
+        if let active {
+            if GeoHelpers.region(active, covers: viewport) { return .none }
+            if let pendingScore, GeoHelpers.region(active, contains: pendingScore) { return .afterScore }
+        }
+        return .now
+    }
+}

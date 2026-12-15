@@ -74,6 +74,8 @@ struct MapRadarView: View {
     @State private var pendingAutoShowBurn = false
     /// True if auto-show burned on Home before launch GPS recentered the map.
     @State private var autoShownBeforeLaunchPlacement = false
+    /// The visible area still needs a fetch, held until the in-flight Place Score one finishes.
+    @State private var reloadsViewportAfterScore = false
     @State private var showARCameraSight = false
     @State private var showSharingNetwork = false
     /// Banner after auto-enabling Traffic cams in Madison / Milwaukee.
@@ -396,15 +398,8 @@ struct MapRadarView: View {
             Task { await sensorAtlasStore.loadIfNeeded() }
             Task { await entranceStore.loadIfNeeded() }
             bootstrapRegion()
-        } else if let region = visibleRegion {
-            let fetchedCovers = repository.lastFetchedRegion.map {
-                GeoHelpers.region($0, covers: region)
-            } ?? false
-            let activeCovers = (repository.isLoading || repository.isFetchPending)
-                && (repository.lastRegion.map { GeoHelpers.region($0, covers: region) } ?? false)
-            if !fetchedCovers, !activeCovers {
-                repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
-            }
+        } else {
+            reloadViewportIfNeeded()
         }
         startPulseIfNeeded()
         maybeAutoEnableSensorAtlas()
@@ -424,6 +419,23 @@ struct MapRadarView: View {
         }
         lastInWatchedZone = inWatchedZone
         noteSurveillanceLevel()
+    }
+
+    /// Loads the visible area if nothing has, without replacing a Place Score fetch in flight.
+    private func reloadViewportIfNeeded() {
+        reloadsViewportAfterScore = false
+        guard let region = visibleRegion else { return }
+        let isFetching = repository.isLoading || repository.isFetchPending
+        switch ViewportReload.decide(
+            viewport: region,
+            fetched: repository.lastFetchedRegion,
+            active: isFetching ? repository.lastRegion : nil,
+            pendingScore: pendingScoreCoordinate
+        ) {
+        case .none: break
+        case .now: repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+        case .afterScore: reloadsViewportAfterScore = true
+        }
     }
 
     /// Recompute the snapshot off the main actor. Region/cache changes are debounced so a pan or a
@@ -487,6 +499,7 @@ struct MapRadarView: View {
     private func handleLoadingChange(_ loading: Bool) {
         if !loading {
             refreshPendingScoreIfNeeded(allowClear: true)
+            if reloadsViewportAfterScore { reloadViewportIfNeeded() }
         }
     }
 
@@ -1035,6 +1048,9 @@ struct MapRadarView: View {
         placeScore = nil
         pendingScoreCoordinate = nil
         pendingAutoShowBurn = false
+        // The user closed it: never bring it back on its own, including after the launch recenter.
+        hasAutoShownPlaceScore = true
+        autoShownBeforeLaunchPlacement = false
     }
 
     private func computePlaceScore() {

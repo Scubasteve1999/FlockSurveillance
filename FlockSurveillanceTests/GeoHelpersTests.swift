@@ -515,6 +515,53 @@ final class GeoHelpersTests: XCTestCase {
         }
     }
 
+    private func square(_ latitude: Double, _ longitude: Double, span: Double = 0.12) -> MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+            span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+        )
+    }
+
+    func testReturningToMapWaitsForInFlightPlaceScore() {
+        let memphis = square(35.15, -90.05)
+        let madison = square(43.07, -89.40)
+        XCTAssertEqual(
+            ViewportReload.decide(
+                viewport: memphis, fetched: nil, active: madison, pendingScore: madison.center
+            ),
+            .afterScore
+        )
+    }
+
+    func testReturningToMapReloadsWhenNoScoreIsInFlight() {
+        let memphis = square(35.15, -90.05)
+        let madison = square(43.07, -89.40)
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: madison, active: nil, pendingScore: nil), .now
+        )
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: nil, active: nil, pendingScore: madison.center),
+            .now, "The score's fetch already ended"
+        )
+        XCTAssertEqual(
+            ViewportReload.decide(
+                viewport: memphis, fetched: nil, active: square(39.0, -95.0), pendingScore: madison.center
+            ),
+            .now, "The running fetch is not the score's"
+        )
+    }
+
+    func testReturningToMapSkipsReloadWhenCovered() {
+        let memphis = square(35.15, -90.05)
+        let wide = square(35.15, -90.05, span: 0.3)
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: wide, active: nil, pendingScore: nil), .none
+        )
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: nil, active: wide, pendingScore: memphis.center), .none
+        )
+    }
+
     func testRegionCoversRejectsPartialCenterTileAndAcceptsFullTiledViewport() throws {
         let metro = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 35.1495, longitude: -90.0490),

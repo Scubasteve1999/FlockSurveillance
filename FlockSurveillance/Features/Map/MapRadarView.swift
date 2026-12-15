@@ -78,6 +78,8 @@ struct MapRadarView: View {
     @State private var autoShownBeforeLaunchPlacement = false
     /// The visible area still needs a fetch, held until the in-flight Place Score one finishes.
     @State private var reloadsViewportAfterScore = false
+    /// True while the Map tab is on screen; keeps deferred reloads from firing behind other tabs.
+    @State private var isMapVisible = false
     @State private var showARCameraSight = false
     @State private var showSharingNetwork = false
     /// Banner after auto-enabling Traffic cams in Madison / Milwaukee.
@@ -392,6 +394,7 @@ struct MapRadarView: View {
     }
 
     private func handleAppear() {
+        isMapVisible = true
         locationManager.start()
         if !didBootstrap {
             didBootstrap = true
@@ -430,7 +433,7 @@ struct MapRadarView: View {
     /// Loads the visible area if nothing has, without replacing a Place Score fetch in flight.
     private func reloadViewportIfNeeded() {
         reloadsViewportAfterScore = false
-        guard let region = visibleRegion else { return }
+        guard isMapVisible, !showARCameraSight, let region = visibleRegion else { return }
         let isFetching = repository.isLoading || repository.isFetchPending
         switch ViewportReload.decide(
             viewport: region,
@@ -485,6 +488,8 @@ struct MapRadarView: View {
     }
 
     private func handleDisappear() {
+        isMapVisible = false
+        reloadsViewportAfterScore = false
         // The map stays mounted while hidden; stop the ambient pulse so it isn't animating off-screen.
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -505,7 +510,9 @@ struct MapRadarView: View {
     private func handleLoadingChange(_ loading: Bool) {
         if !loading {
             refreshPendingScoreIfNeeded(allowClear: true)
-            if reloadsViewportAfterScore { reloadViewportIfNeeded() }
+            if reloadsViewportAfterScore, isMapVisible, !showARCameraSight {
+                reloadViewportIfNeeded()
+            }
         }
     }
 
@@ -705,6 +712,7 @@ struct MapRadarView: View {
         }
         .onMapCameraChange(frequency: .onEnd) { context in
             visibleRegion = context.region
+            reloadsViewportAfterScore = false
             repository.scheduleFetch(for: context.region)
         }
         .ignoresSafeArea()
@@ -875,7 +883,9 @@ struct MapRadarView: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 showCityRankings.toggle()
-                                if showCityRankings { dismissPlaceScore() }
+                                if showCityRankings, placeScore != nil || placeScoreNotice != nil {
+                                    dismissPlaceScore()
+                                }
                             }
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         } label: {
@@ -1069,12 +1079,15 @@ struct MapRadarView: View {
     }
 
     private func dismissPlaceScore() {
+        let hadScore = placeScore != nil
         placeScore = nil
         pendingScoreCoordinate = nil
         pendingAutoShowBurn = false
-        // The user closed it: never bring it back on its own, including after the launch recenter.
-        hasAutoShownPlaceScore = true
-        autoShownBeforeLaunchPlacement = false
+        if hadScore {
+            // The user closed a visible score: never bring it back on its own, including after the launch recenter.
+            hasAutoShownPlaceScore = true
+            autoShownBeforeLaunchPlacement = false
+        }
     }
 
     private func computePlaceScore() {

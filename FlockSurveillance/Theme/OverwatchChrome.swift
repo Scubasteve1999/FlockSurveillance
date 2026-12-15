@@ -40,10 +40,12 @@ struct OverwatchPageHeader: View {
 /// Slides in once when the map comes online, then dismisses.
 struct OverwatchBootBanner: View {
     let visibleCount: Int
+    let density: DensityReading
     var onFinished: () -> Void
 
-    private var density: PinDensity {
-        PinDensity(count: visibleCount, scale: .inView)
+    /// No pin count until a fetch backs it up — launch usually shows this before any data lands.
+    private var countLabel: String {
+        density.level == nil ? "PINS" : pinCountLabel(visibleCount)
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,7 +72,7 @@ struct OverwatchBootBanner: View {
                             .tracking(1.4)
                             .foregroundStyle(AppTheme.foreground)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("\(pinCountLabel(visibleCount)) IN VIEW · \(density.label.uppercased())")
+                        Text("\(countLabel) IN VIEW · \(density.label.uppercased())")
                             .font(AppTypography.hudMonoSmall)
                             .foregroundStyle(density.color)
                             .fixedSize(horizontal: false, vertical: true)
@@ -95,7 +97,9 @@ struct OverwatchBootBanner: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(
-                    "\(AppIdentity.displayName). \(pinCountLabel(visibleCount)) in view. \(density.label) density."
+                    density.level == nil
+                        ? "\(AppIdentity.displayName). Mapped pins in view: \(density.label)."
+                        : "\(AppIdentity.displayName). \(countLabel) in view. \(density.label) density."
                 )
             }
         }

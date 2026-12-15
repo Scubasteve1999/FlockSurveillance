@@ -413,6 +413,172 @@ final class GeoHelpersTests: XCTestCase {
         XCTAssertFalse(GeoHelpers.shouldCommitPlaceScore(cameraCount: 0, settled: settled))
     }
 
+    func testLaunchRegionCentersOnUserOnce() throws {
+        let seattle = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let region = try XCTUnwrap(
+            GeoHelpers.launchRegion(userCoordinate: seattle, alreadyPlaced: false, positionedByUser: false)
+        )
+        XCTAssertEqual(region.center.latitude, seattle.latitude, accuracy: 0.0001)
+        XCTAssertEqual(region.center.longitude, seattle.longitude, accuracy: 0.0001)
+
+        // A link, the location button or an earlier fix already placed the map.
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: seattle, alreadyPlaced: true, positionedByUser: false))
+        // The user panned before GPS arrived.
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: seattle, alreadyPlaced: false, positionedByUser: true))
+    }
+
+    func testLaunchRegionKeepsPlaceholderWithoutUsableGPS() {
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: nil, alreadyPlaced: false, positionedByUser: false))
+        let garbage = CLLocationCoordinate2D(latitude: 999, longitude: 999)
+        XCTAssertNil(GeoHelpers.launchRegion(userCoordinate: garbage, alreadyPlaced: false, positionedByUser: false))
+    }
+
+    func testLaunchRegionRejectsStaleOrInvalidLocationFix() throws {
+        let now = Date()
+        let seattle = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let fresh = CLLocation(
+            coordinate: seattle,
+            altitude: 0,
+            horizontalAccuracy: 10,
+            verticalAccuracy: 10,
+            timestamp: now.addingTimeInterval(-5)
+        )
+        let stale = CLLocation(
+            coordinate: seattle,
+            altitude: 0,
+            horizontalAccuracy: 10,
+            verticalAccuracy: 10,
+            timestamp: now.addingTimeInterval(-(GeoHelpers.maxLaunchFixAge + 5))
+        )
+        let invalidAccuracy = CLLocation(
+            coordinate: seattle,
+            altitude: 0,
+            horizontalAccuracy: -1,
+            verticalAccuracy: -1,
+            timestamp: now
+        )
+
+        let region = try XCTUnwrap(
+            GeoHelpers.launchRegion(location: fresh, alreadyPlaced: false, positionedByUser: false, now: now)
+        )
+        XCTAssertEqual(region.center.latitude, seattle.latitude, accuracy: 0.0001)
+        XCTAssertNil(GeoHelpers.launchRegion(location: stale, alreadyPlaced: false, positionedByUser: false, now: now))
+        XCTAssertNil(GeoHelpers.launchRegion(location: invalidAccuracy, alreadyPlaced: false, positionedByUser: false, now: now))
+    }
+
+    func testLaunchRegionHoldsStillWhilePlacingReport() {
+        let fix = CLLocation(latitude: 47.6062, longitude: -122.3321)
+        XCTAssertNil(
+            GeoHelpers.launchRegion(
+                location: fix, alreadyPlaced: false, positionedByUser: false, isPlacingReport: true
+            )
+        )
+        XCTAssertNotNil(
+            GeoHelpers.launchRegion(
+                location: fix, alreadyPlaced: false, positionedByUser: false, isPlacingReport: false
+            ),
+            "Once placement is cancelled, the launch recenter still applies"
+        )
+    }
+
+    private func notice(
+        pending: Bool = true,
+        automatic: Bool = false,
+        hasScore: Bool = false,
+        settled: Bool = false,
+        fetching: Bool = false
+    ) -> PlaceScoreNotice? {
+        PlaceScoreNotice.make(
+            hasPendingRequest: pending,
+            isAutomatic: automatic,
+            hasScore: hasScore,
+            isSettled: settled,
+            isFetching: fetching
+        )
+    }
+
+    func testPlaceScoreNoticeAnswersATapWithoutData() {
+        XCTAssertEqual(notice(fetching: true), .checking)
+        XCTAssertEqual(notice(fetching: false), .noData, "Failed or replaced: nothing is in flight")
+    }
+
+    func testPlaceScoreNoticeStaysQuietWhenNotNeeded() {
+        XCTAssertNil(notice(pending: false))
+        XCTAssertNil(notice(automatic: true), "First-launch auto score must not report a failure nobody asked about")
+        XCTAssertNil(notice(hasScore: true, fetching: true))
+        XCTAssertNil(notice(settled: true), "The score card is about to publish")
+    }
+
+    func testPlaceScoreNoticeNeverSaysClear() {
+        for notice in [PlaceScoreNotice.checking, .noData] {
+            XCTAssertFalse(notice.text.lowercased().contains("clear"))
+        }
+    }
+
+    private func square(_ latitude: Double, _ longitude: Double, span: Double = 0.12) -> MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+            span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+        )
+    }
+
+    func testReturningToMapWaitsForInFlightPlaceScore() {
+        let memphis = square(35.15, -90.05)
+        let madison = square(43.07, -89.40)
+        XCTAssertEqual(
+            ViewportReload.decide(
+                viewport: memphis, fetched: nil, active: madison, pendingScore: madison.center
+            ),
+            .afterScore
+        )
+    }
+
+    func testReturningToMapReloadsWhenNoScoreIsInFlight() {
+        let memphis = square(35.15, -90.05)
+        let madison = square(43.07, -89.40)
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: madison, active: nil, pendingScore: nil), .now
+        )
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: nil, active: nil, pendingScore: madison.center),
+            .now, "The score's fetch already ended"
+        )
+        XCTAssertEqual(
+            ViewportReload.decide(
+                viewport: memphis, fetched: nil, active: square(39.0, -95.0), pendingScore: madison.center
+            ),
+            .now, "The running fetch is not the score's"
+        )
+    }
+
+    func testReturningToMapSkipsReloadWhenCovered() {
+        let memphis = square(35.15, -90.05)
+        let wide = square(35.15, -90.05, span: 0.3)
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: wide, active: nil, pendingScore: nil), .none
+        )
+        XCTAssertEqual(
+            ViewportReload.decide(viewport: memphis, fetched: nil, active: wide, pendingScore: memphis.center), .none
+        )
+    }
+
+    func testRegionCoversRejectsPartialCenterTileAndAcceptsFullTiledViewport() throws {
+        let metro = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 35.1495, longitude: -90.0490),
+            span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.12)
+        )
+        let metroFetched = try XCTUnwrap(GeoHelpers.unionRegion(of: GeoHelpers.queryTiles(for: metro)))
+        XCTAssertTrue(GeoHelpers.region(metroFetched, covers: metro))
+
+        let wide = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 35.1495, longitude: -90.0490),
+            span: MKCoordinateSpan(latitudeDelta: 4.0, longitudeDelta: 4.0)
+        )
+        let centerTileOnly = try XCTUnwrap(GeoHelpers.unionRegion(of: GeoHelpers.queryTiles(for: wide)))
+        XCTAssertTrue(GeoHelpers.region(centerTileOnly, contains: wide.center))
+        XCTAssertFalse(GeoHelpers.region(centerTileOnly, covers: wide))
+    }
+
     func testUnionRegionIsQueriedTilesNotScheduledViewport() throws {
         let centerTile = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 39.8, longitude: -98.5),

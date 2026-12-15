@@ -39,6 +39,11 @@ struct MapRadarView: View {
     @State private var showBootBanner = false
     /// One-time setup guard: the Map stays mounted across tab switches.
     @State private var didBootstrap = false
+    /// True once the app has put the map somewhere on purpose (GPS at launch, a link, the
+    /// location button), so a later GPS fix never yanks it away.
+    @State private var didPlaceMap = false
+    /// Fresh GPS coordinate held while report placement is active so it can't expire before cancel.
+    @State private var heldLaunchCoordinate: CLLocationCoordinate2D?
     @State private var lastInWatchedZone = false
     @State private var visibleRegion: MKCoordinateRegion?
     /// Off-main viewport/proximity results; the only source for pin counts, clusters and nearest.
@@ -69,6 +74,12 @@ struct MapRadarView: View {
     @State private var pendingScoreCoordinate: CLLocationCoordinate2D?
     /// When true, burn `hasAutoShownPlaceScore` only after pending score settles.
     @State private var pendingAutoShowBurn = false
+    /// True if auto-show burned on Home before launch GPS recentered the map.
+    @State private var autoShownBeforeLaunchPlacement = false
+    /// The visible area still needs a fetch, held until the in-flight Place Score one finishes.
+    @State private var reloadsViewportAfterScore = false
+    /// True while the Map tab is on screen; keeps deferred reloads from firing behind other tabs.
+    @State private var isMapVisible = false
     @State private var showARCameraSight = false
     @State private var showSharingNetwork = false
     /// Banner after auto-enabling Traffic cams in Madison / Milwaukee.
@@ -118,7 +129,7 @@ struct MapRadarView: View {
             guard let visible = visibleRegion,
                   let fetched = repository.lastFetchedRegion
             else { return false }
-            return GeoHelpers.region(fetched, contains: visible.center)
+            return GeoHelpers.region(fetched, covers: visible)
         }()
         return CoverageConfidence.make(
             visibleCount: snapshot.inViewCount,
@@ -128,7 +139,20 @@ struct MapRadarView: View {
             isServingStale: repository.isServingStale,
             lastError: repository.lastError,
             lastSuccessfulFetchAt: repository.lastSuccessfulFetchAt,
-            hasViewportFetch: hasViewportFetch
+            hasViewportFetch: hasViewportFetch,
+            isFetchPending: repository.isFetchPending,
+            lastFetchFailed: repository.lastFetchFailed
+        )
+    }
+
+    /// Answers a Place Score request that has no card to show yet.
+    private var placeScoreNotice: PlaceScoreNotice? {
+        PlaceScoreNotice.make(
+            hasPendingRequest: pendingScoreCoordinate != nil,
+            isAutomatic: pendingAutoShowBurn,
+            hasScore: placeScore != nil,
+            isSettled: pendingScoreCoordinate.map(repository.hasSettledFetch(covering:)) ?? false,
+            isFetching: repository.isLoading || repository.isFetchPending
         )
     }
 
@@ -167,6 +191,7 @@ struct MapRadarView: View {
             handleLocationKeyChange()
         }
         .onChange(of: radar.watchModeEnabled) { _, enabled in handleWatchModeChange(enabled) }
+        .onChange(of: isPlacingReport) { _, placing in handlePlacingReportChange(placing) }
         .onChange(of: showHeat) { _, value in showHeatStored = value }
         .onChange(of: showSensorAtlas) { _, value in handleSensorAtlasToggle(value) }
         .onChange(of: showOliveBranchEntrances) { _, value in handleEntranceToggle(value) }
@@ -222,7 +247,7 @@ struct MapRadarView: View {
             )
             .presentationBackground(AppTheme.background)
         }
-        .fullScreenCover(isPresented: $showARCameraSight) {
+        .fullScreenCover(isPresented: $showARCameraSight, onDismiss: reloadViewportIfNeeded) {
             ARCameraSightView()
         }
         .fullScreenCover(isPresented: $showSharingNetwork) {
@@ -257,7 +282,10 @@ struct MapRadarView: View {
     private var mapChrome: some View {
         VStack(spacing: 10) {
             if showBootBanner {
-                OverwatchBootBanner(visibleCount: camerasInViewCount) {
+                OverwatchBootBanner(
+                    visibleCount: camerasInViewCount,
+                    density: coverageConfidence.densityReading
+                ) {
                     showBootBanner = false
                 }
             }
@@ -315,7 +343,7 @@ struct MapRadarView: View {
                 reportPlacementBar
                     .padding(.horizontal, 16)
             }
-            if !cityRankings.isEmpty, showCityRankings, placeScore == nil {
+            if !cityRankings.isEmpty, showCityRankings, placeScore == nil, placeScoreNotice == nil {
                 CityRankingsStrip(rankings: cityRankings) { city in
                     focusAndScore(coordinate: city.coordinate)
                 }
@@ -331,7 +359,17 @@ struct MapRadarView: View {
                         computePlaceScore()
                     },
                     onShare: { sharePlaceScore(placeScore) },
-                    onClose: { self.placeScore = nil }
+                    onClose: { dismissPlaceScore() }
+                )
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let placeScoreNotice {
+                PlaceScoreNoticeBanner(
+                    notice: placeScoreNotice,
+                    onRetry: placeScoreNotice == .noData ? { retryPendingPlaceScore() } : nil,
+                    onDismiss: {
+                        withAnimation(.easeOut(duration: 0.2)) { dismissPlaceScore() }
+                    }
                 )
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -356,6 +394,7 @@ struct MapRadarView: View {
     }
 
     private func handleAppear() {
+        isMapVisible = true
         locationManager.start()
         if !didBootstrap {
             didBootstrap = true
@@ -368,6 +407,8 @@ struct MapRadarView: View {
             Task { await sensorAtlasStore.loadIfNeeded() }
             Task { await entranceStore.loadIfNeeded() }
             bootstrapRegion()
+        } else {
+            reloadViewportIfNeeded()
         }
         startPulseIfNeeded()
         maybeAutoEnableSensorAtlas()
@@ -387,6 +428,23 @@ struct MapRadarView: View {
         }
         lastInWatchedZone = inWatchedZone
         noteSurveillanceLevel()
+    }
+
+    /// Loads the visible area if nothing has, without replacing a Place Score fetch in flight.
+    private func reloadViewportIfNeeded() {
+        reloadsViewportAfterScore = false
+        guard isMapVisible, !showARCameraSight, let region = visibleRegion else { return }
+        let isFetching = repository.isLoading || repository.isFetchPending
+        switch ViewportReload.decide(
+            viewport: region,
+            fetched: repository.lastFetchedRegion,
+            active: isFetching ? repository.lastRegion : nil,
+            pendingScore: pendingScoreCoordinate
+        ) {
+        case .none: break
+        case .now: repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+        case .afterScore: reloadsViewportAfterScore = true
+        }
     }
 
     /// Recompute the snapshot off the main actor. Region/cache changes are debounced so a pan or a
@@ -415,6 +473,9 @@ struct MapRadarView: View {
     /// Location ticks rebuild only on meaningful movement; the nearest lookup is cheap and
     /// proximity haptics want it fresh, so this skips the debounce.
     private func handleSnapshotLocation(_ location: CLLocation?) {
+        if !didPlaceMap, bootstrapRegion() {
+            maybeAutoShowPlaceScore()
+        }
         guard let coordinate = location?.coordinate else { return }
         if let last = lastSnapshotUser,
            GeoDistance.meters(
@@ -427,6 +488,8 @@ struct MapRadarView: View {
     }
 
     private func handleDisappear() {
+        isMapVisible = false
+        reloadsViewportAfterScore = false
         // The map stays mounted while hidden; stop the ambient pulse so it isn't animating off-screen.
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -447,6 +510,9 @@ struct MapRadarView: View {
     private func handleLoadingChange(_ loading: Bool) {
         if !loading {
             refreshPendingScoreIfNeeded(allowClear: true)
+            if reloadsViewportAfterScore, isMapVisible, !showARCameraSight {
+                reloadViewportIfNeeded()
+            }
         }
     }
 
@@ -474,10 +540,15 @@ struct MapRadarView: View {
         startPulseIfNeeded()
     }
 
-    private func handleLocationKeyChange() {
-        if visibleRegion == nil {
-            bootstrapRegion()
+    /// GPS that arrived mid-placement was held back; recenter now if the map is still unplaced.
+    private func handlePlacingReportChange(_ placing: Bool) {
+        if !placing, bootstrapRegion() {
+            maybeAutoShowPlaceScore()
         }
+    }
+
+    private func handleLocationKeyChange() {
+        bootstrapRegion()
         maybeAutoShowPlaceScore()
         maybeAutoEnableSensorAtlas()
         maybeAutoEnableEntrances()
@@ -641,6 +712,7 @@ struct MapRadarView: View {
         }
         .onMapCameraChange(frequency: .onEnd) { context in
             visibleRegion = context.region
+            reloadsViewportAfterScore = false
             repository.scheduleFetch(for: context.region)
         }
         .ignoresSafeArea()
@@ -662,6 +734,8 @@ struct MapRadarView: View {
             Button {
                 guard let center = visibleRegion?.center else { return }
                 reportTarget = ReportTarget(coordinate: center)
+                // The user chose this spot; keep the map on it.
+                didPlaceMap = true
                 withAnimation(.easeInOut(duration: 0.25)) {
                     isPlacingReport = false
                 }
@@ -742,6 +816,7 @@ struct MapRadarView: View {
                     tint: AppTheme.accent,
                     label: "Center on my location"
                 ) {
+                    didPlaceMap = true
                     withAnimation(.easeInOut(duration: 0.25)) {
                         position = .userLocation(fallback: .automatic)
                     }
@@ -808,7 +883,9 @@ struct MapRadarView: View {
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 showCityRankings.toggle()
-                                if showCityRankings { placeScore = nil }
+                                if showCityRankings, placeScore != nil || placeScoreNotice != nil {
+                                    dismissPlaceScore()
+                                }
                             }
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         } label: {
@@ -874,14 +951,54 @@ struct MapRadarView: View {
         }
     }
 
-    private func bootstrapRegion() {
-        if let location = locationManager.location {
-            let region = MKCoordinateRegion(
-                center: location.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
-            )
+    /// Opens on the user as soon as fresh GPS is known; Memphis is only the placeholder before that.
+    /// Returns true when the map just recentered onto GPS.
+    @discardableResult
+    private func bootstrapRegion() -> Bool {
+        if isPlacingReport,
+           let deferred = GeoHelpers.launchRegion(
+               location: locationManager.location,
+               alreadyPlaced: didPlaceMap,
+               positionedByUser: position.positionedByUser,
+               isPlacingReport: false
+           ) {
+            heldLaunchCoordinate = deferred.center
+        }
+        let targetRegion = GeoHelpers.launchRegion(
+            location: locationManager.location,
+            alreadyPlaced: didPlaceMap,
+            positionedByUser: position.positionedByUser,
+            isPlacingReport: isPlacingReport
+        ) ?? GeoHelpers.launchRegion(
+            userCoordinate: heldLaunchCoordinate,
+            alreadyPlaced: didPlaceMap,
+            positionedByUser: position.positionedByUser,
+            isPlacingReport: isPlacingReport
+        )
+        if !isPlacingReport {
+            heldLaunchCoordinate = nil
+        }
+        if let region = targetRegion {
+            let hadAutoShow = pendingAutoShowBurn || autoShownBeforeLaunchPlacement
+            let hadManualPlaceScore = !hadAutoShow && (placeScore != nil || pendingScoreCoordinate != nil)
+            didPlaceMap = true
+            // Any pre-GPS Place Score belonged to Home, Memphis, or a stale fix — discard
+            // auto-show so `maybeAutoShowPlaceScore` retries on GPS, and re-score manual requests.
+            placeScore = nil
+            pendingScoreCoordinate = nil
+            pendingAutoShowBurn = false
+            if autoShownBeforeLaunchPlacement {
+                autoShownBeforeLaunchPlacement = false
+                hasAutoShownPlaceScore = false
+            }
             visibleRegion = region
-            repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+            position = .region(region)
+            if hadManualPlaceScore {
+                presentScore(at: region.center, scheduleFetch: true)
+            } else {
+                repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
+            }
+            return true
         } else if visibleRegion == nil {
             let region = MKCoordinateRegion(
                 center: GeoHelpers.memphisCoordinate,
@@ -891,6 +1008,7 @@ struct MapRadarView: View {
             position = .region(region)
             repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
         }
+        return false
     }
 
     /// In Madison / Milwaukee, turn Traffic cams on by default — unless that metro was opted out.
@@ -960,6 +1078,18 @@ struct MapRadarView: View {
         }
     }
 
+    private func dismissPlaceScore() {
+        let hadScore = placeScore != nil
+        placeScore = nil
+        pendingScoreCoordinate = nil
+        pendingAutoShowBurn = false
+        if hadScore {
+            // The user closed a visible score: never bring it back on its own, including after the launch recenter.
+            hasAutoShownPlaceScore = true
+            autoShownBeforeLaunchPlacement = false
+        }
+    }
+
     private func computePlaceScore() {
         // Personal / map-center only — never invent Atlanta when nothing is known.
         guard let scoreCoordinate = locationManager.location?.coordinate
@@ -967,6 +1097,11 @@ struct MapRadarView: View {
             ?? visibleRegion?.center
         else { return }
         presentScore(at: scoreCoordinate, scheduleFetch: true)
+    }
+
+    private func retryPendingPlaceScore() {
+        guard let coordinate = pendingScoreCoordinate else { return }
+        presentScore(at: coordinate, scheduleFetch: true)
     }
 
     private func maybeAutoShowPlaceScore() {
@@ -987,8 +1122,7 @@ struct MapRadarView: View {
             presentScore(
                 at: coordinate,
                 scheduleFetch: true,
-                burnAutoShowWhenSettled: true,
-                publishOptimisticClear: false
+                burnAutoShowWhenSettled: true
             )
         } else if pendingAutoShowBurn, score.cameraCount > 0 {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -999,8 +1133,7 @@ struct MapRadarView: View {
         // Burn only when we have nearby cameras, or a settled fetch for this spot
         // confirmed a real Clear (not "scheduled region" or failed Overpass).
         if GeoHelpers.shouldCommitPlaceScore(cameraCount: score.cameraCount, settled: settled) {
-            hasAutoShownPlaceScore = true
-            pendingAutoShowBurn = false
+            markAutoShowCommitted()
             withAnimation(.easeInOut(duration: 0.25)) {
                 placeScore = score
             }
@@ -1010,6 +1143,14 @@ struct MapRadarView: View {
         } else if placeScore?.cameraCount == 0 {
             // Hide optimistic false Clear while the covering fetch is still pending.
             placeScore = nil
+        }
+    }
+
+    private func markAutoShowCommitted() {
+        hasAutoShownPlaceScore = true
+        pendingAutoShowBurn = false
+        if !didPlaceMap {
+            autoShownBeforeLaunchPlacement = true
         }
     }
 
@@ -1027,18 +1168,19 @@ struct MapRadarView: View {
         at coordinate: CLLocationCoordinate2D,
         scheduleFetch: Bool,
         moveCamera: Bool = false,
-        burnAutoShowWhenSettled: Bool = false,
-        publishOptimisticClear: Bool = true
+        burnAutoShowWhenSettled: Bool = false
     ) {
         let region = MKCoordinateRegion(
             center: coordinate,
             span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.12)
         )
         pendingScoreCoordinate = coordinate
-        if burnAutoShowWhenSettled {
-            pendingAutoShowBurn = true
+        pendingAutoShowBurn = burnAutoShowWhenSettled
+        if !burnAutoShowWhenSettled {
+            autoShownBeforeLaunchPlacement = false
         }
         if moveCamera {
+            didPlaceMap = true
             withAnimation(.easeInOut(duration: 0.35)) {
                 position = .region(region)
                 visibleRegion = region
@@ -1049,10 +1191,14 @@ struct MapRadarView: View {
             radiusMeters: placeScoreRadius,
             isPersonal: isPersonalScoreCoordinate(coordinate)
         )
-        if publishOptimisticClear || score.cameraCount > 0 {
-            withAnimation(.easeInOut(duration: 0.25)) {
-                placeScore = score
-            }
+        // Zero pins before a fetch covers this spot is unknown, not Clear. Hold the card;
+        // `refreshPendingScoreIfNeeded` shows it once the fetch settles.
+        let canShow = GeoHelpers.shouldCommitPlaceScore(
+            cameraCount: score.cameraCount,
+            settled: repository.hasSettledFetch(covering: coordinate)
+        )
+        withAnimation(.easeInOut(duration: 0.25)) {
+            placeScore = canShow ? score : nil
         }
         if scheduleFetch {
             repository.scheduleFetch(for: region, delayNanoseconds: 100_000_000)
@@ -1086,14 +1232,14 @@ struct MapRadarView: View {
                 placeScore = score
             }
             if pendingAutoShowBurn {
-                hasAutoShownPlaceScore = true
-                pendingAutoShowBurn = false
+                markAutoShowCommitted()
             }
         }
 
         // Clear only after a successful covering fetch completes.
         guard allowClear, settled else {
-            if settled {
+            // Keep a zero-pin score pending: the loading change that follows publishes its Clear.
+            if settled, score.cameraCount > 0 {
                 pendingScoreCoordinate = nil
             }
             return
@@ -1104,8 +1250,7 @@ struct MapRadarView: View {
         }
         pendingScoreCoordinate = nil
         if pendingAutoShowBurn {
-            hasAutoShownPlaceScore = true
-            pendingAutoShowBurn = false
+            markAutoShowCommitted()
         }
     }
 
@@ -1154,6 +1299,44 @@ private struct EntranceLayerBanner: View {
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
                 .stroke(AppTheme.entranceLayerMarker.opacity(0.45), lineWidth: 1)
+        )
+    }
+}
+
+private struct PlaceScoreNoticeBanner: View {
+    let notice: PlaceScoreNotice
+    let onRetry: (() -> Void)?
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(notice.text)
+                .font(AppTypography.filterChip)
+                .foregroundStyle(AppTheme.foreground)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let onRetry {
+                Button("Try again", action: onRetry)
+                    .font(AppTypography.filterChip)
+                    .foregroundStyle(AppTheme.accent)
+                    .fixedSize()
+                    .padding(.vertical, 4)
+                    .buttonStyle(.plain)
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(AppTheme.mutedForeground)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(12)
+        .background(AppTheme.card.opacity(0.96), in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
+                .stroke(AppTheme.border, lineWidth: 1)
         )
     }
 }

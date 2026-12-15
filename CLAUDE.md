@@ -27,22 +27,7 @@ xcodebuild test -project FlockSurveillance.xcodeproj -scheme FlockSurveillance -
   Publish UI state on `@MainActor`; don't silence warnings with `@unchecked Sendable`.
 - App group `group.com.flocksurveillance.shared` bridges app ↔ widget (`Services/WidgetBridge.swift`)
 
-## Layout
-
-```
-FlockSurveillance/
-  App/          entry point, root tabs
-  Features/     Map, Route, Learn, Settings, AR, Network, Onboarding
-  Services/     ~24 single-purpose services (see below)
-  Models/       ALPRCamera, PublicSensor, PendingReport, SharingNetworkModels
-  Theme/        AppTheme.swift, OverwatchChrome.swift
-  CarPlay/      inert until Apple grants the entitlement
-  Intents/      Siri / App Shortcuts
-Shared/         code compiled into both app and widget
-NearbyCamerasWidget/
-Scripts/        frame_aso_screenshots.py (ASO screenshot framing), build_sharing_network_bundle.py, build_midsouth_alpr_snapshot.py
-docs/           ASO.md, LAUNCH.md, aso-captures/, midsouth/ (research inventory)
-```
+## Services
 
 Services worth knowing: `OverpassClient` (OSM fetch), `CameraRepository` (cache + viewport scoping),
 `DriveSession` (drive lifecycle — `stop()` ends a drive), `ProximityRadar` + `AlertsEngine`

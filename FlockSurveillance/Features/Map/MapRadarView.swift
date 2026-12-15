@@ -42,6 +42,8 @@ struct MapRadarView: View {
     /// True once the app has put the map somewhere on purpose (GPS at launch, a link, the
     /// location button), so a later GPS fix never yanks it away.
     @State private var didPlaceMap = false
+    /// Fresh GPS coordinate held while report placement is active so it can't expire before cancel.
+    @State private var heldLaunchCoordinate: CLLocationCoordinate2D?
     @State private var lastInWatchedZone = false
     @State private var visibleRegion: MKCoordinateRegion?
     /// Off-main viewport/proximity results; the only source for pin counts, clusters and nearest.
@@ -339,7 +341,7 @@ struct MapRadarView: View {
                 reportPlacementBar
                     .padding(.horizontal, 16)
             }
-            if !cityRankings.isEmpty, showCityRankings, placeScore == nil {
+            if !cityRankings.isEmpty, showCityRankings, placeScore == nil, placeScoreNotice == nil {
                 CityRankingsStrip(rankings: cityRankings) { city in
                     focusAndScore(coordinate: city.coordinate)
                 }
@@ -360,9 +362,13 @@ struct MapRadarView: View {
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let placeScoreNotice {
-                PlaceScoreNoticeBanner(notice: placeScoreNotice) {
-                    withAnimation(.easeOut(duration: 0.2)) { dismissPlaceScore() }
-                }
+                PlaceScoreNoticeBanner(
+                    notice: placeScoreNotice,
+                    onRetry: placeScoreNotice == .noData ? { retryPendingPlaceScore() } : nil,
+                    onDismiss: {
+                        withAnimation(.easeOut(duration: 0.2)) { dismissPlaceScore() }
+                    }
+                )
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -939,12 +945,30 @@ struct MapRadarView: View {
     /// Returns true when the map just recentered onto GPS.
     @discardableResult
     private func bootstrapRegion() -> Bool {
-        if let region = GeoHelpers.launchRegion(
+        if isPlacingReport,
+           let deferred = GeoHelpers.launchRegion(
+               location: locationManager.location,
+               alreadyPlaced: didPlaceMap,
+               positionedByUser: position.positionedByUser,
+               isPlacingReport: false
+           ) {
+            heldLaunchCoordinate = deferred.center
+        }
+        let targetRegion = GeoHelpers.launchRegion(
             location: locationManager.location,
             alreadyPlaced: didPlaceMap,
             positionedByUser: position.positionedByUser,
             isPlacingReport: isPlacingReport
-        ) {
+        ) ?? GeoHelpers.launchRegion(
+            userCoordinate: heldLaunchCoordinate,
+            alreadyPlaced: didPlaceMap,
+            positionedByUser: position.positionedByUser,
+            isPlacingReport: isPlacingReport
+        )
+        if !isPlacingReport {
+            heldLaunchCoordinate = nil
+        }
+        if let region = targetRegion {
             let hadAutoShow = pendingAutoShowBurn || autoShownBeforeLaunchPlacement
             let hadManualPlaceScore = !hadAutoShow && (placeScore != nil || pendingScoreCoordinate != nil)
             didPlaceMap = true
@@ -1060,6 +1084,11 @@ struct MapRadarView: View {
             ?? visibleRegion?.center
         else { return }
         presentScore(at: scoreCoordinate, scheduleFetch: true)
+    }
+
+    private func retryPendingPlaceScore() {
+        guard let coordinate = pendingScoreCoordinate else { return }
+        presentScore(at: coordinate, scheduleFetch: true)
     }
 
     private func maybeAutoShowPlaceScore() {
@@ -1263,6 +1292,7 @@ private struct EntranceLayerBanner: View {
 
 private struct PlaceScoreNoticeBanner: View {
     let notice: PlaceScoreNotice
+    let onRetry: (() -> Void)?
     let onDismiss: () -> Void
 
     var body: some View {
@@ -1272,6 +1302,14 @@ private struct PlaceScoreNoticeBanner: View {
                 .foregroundStyle(AppTheme.foreground)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if let onRetry {
+                Button("Try again", action: onRetry)
+                    .font(AppTypography.filterChip)
+                    .foregroundStyle(AppTheme.accent)
+                    .fixedSize()
+                    .padding(.vertical, 4)
+                    .buttonStyle(.plain)
+            }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))

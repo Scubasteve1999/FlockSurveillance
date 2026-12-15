@@ -613,7 +613,7 @@ enum PlaceScoreNotice: Equatable {
     var text: String {
         switch self {
         case .checking: return "Checking for mapped pins here…"
-        case .noData: return "No pin data for this spot right now, so there's no score yet. Tap Place score to try again."
+        case .noData: return "No pin data for this spot right now, so there's no score yet."
         }
     }
 

@@ -129,13 +129,13 @@ final class DynamicTypeChromeTests: XCTestCase {
     /// Update deliberately when cutting the next release.
     func testProjectYmlPinsReleaseVersion() throws {
         let yaml = try readProductSource("project.yml")
-        XCTAssertTrue(yaml.contains("MARKETING_VERSION: \"1.9.8\""))
-        XCTAssertTrue(yaml.contains("CURRENT_PROJECT_VERSION: \"25\""))
+        XCTAssertTrue(yaml.contains("MARKETING_VERSION: \"1.9.9\""))
+        XCTAssertTrue(yaml.contains("CURRENT_PROJECT_VERSION: \"26\""))
         XCTAssertTrue(yaml.contains("iOS: \"17.0\""))
         // Generated project must match project.yml (xcodegen output is committed).
         let pbx = try readProductSource("FlockSurveillance.xcodeproj/project.pbxproj")
-        XCTAssertTrue(pbx.contains("MARKETING_VERSION = 1.9.8;"))
-        XCTAssertTrue(pbx.contains("CURRENT_PROJECT_VERSION = 25;"))
+        XCTAssertTrue(pbx.contains("MARKETING_VERSION = 1.9.9;"))
+        XCTAssertTrue(pbx.contains("CURRENT_PROJECT_VERSION = 26;"))
         XCTAssertFalse(pbx.contains("MARKETING_VERSION = 1.3.5;"))
     }
 

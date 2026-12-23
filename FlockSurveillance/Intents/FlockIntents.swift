@@ -72,18 +72,15 @@ struct NearbyCamerasIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let snapshot = WidgetBridge.readSnapshot()
-        guard WidgetBridge.homeCoordinate() != nil else {
-            return .result(dialog: "Set a Home location in Flock Surveillance settings first.")
+        let display = WidgetSnapshotStore.nearbyDisplay()
+        var nearestDistance: String?
+        if display.hasLoaded, let nearest = snapshot.nearestMeters {
+            nearestDistance = await ProximityRadar.formatDistance(nearest)
         }
-        guard snapshot.updatedAt != nil else {
-            return .result(dialog: "Open Flock Surveillance once so it can load mapped pins near Home.")
-        }
-        var dialog = snapshot.count == 1
-            ? "There is 1 mapped pin within a mile of Home."
-            : "There are \(snapshot.count) mapped pins within a mile of Home."
-        if let nearest = snapshot.nearestMeters {
-            dialog += " The nearest is \(await ProximityRadar.formatDistance(nearest)) away."
-        }
+        let dialog = display.siriDialog(
+            hasHome: WidgetBridge.homeCoordinate() != nil,
+            nearestDistance: nearestDistance
+        )
         return .result(dialog: IntentDialog(stringLiteral: dialog))
     }
 }

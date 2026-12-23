@@ -271,7 +271,7 @@ struct RadarHUD: View {
     private var overwatchToggle: some View {
         Button(action: onToggleWatch) {
             HStack(spacing: 5) {
-                Image(systemName: watchModeEnabled ? "eye.fill" : "eye")
+                Image(systemName: watchModeEnabled ? "mappin.circle.fill" : "mappin.circle")
                     .font(.system(size: 12, weight: .bold))
                 Text(watchModeEnabled ? "ON" : "SET")
                     .font(AppTypography.badge.weight(.black))

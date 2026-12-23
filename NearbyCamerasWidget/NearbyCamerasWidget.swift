@@ -52,7 +52,7 @@ struct NearbyCamerasWidgetView: View {
     private var inlineText: String {
         guard entry.hasHome else { return "Set Home in Settings" }
         guard let density = entry.display.density else {
-            return [entry.display.countText, entry.display.emptyMessage].compactMap { $0 }.joined(separator: " · ")
+            return [entry.display.countText, entry.display.inlineEmptyMessage].compactMap { $0 }.joined(separator: " · ")
         }
         return "\(pinCountLabel) · \(density.label)"
     }
@@ -107,7 +107,7 @@ struct NearbyCamerasWidgetView: View {
                     Text(entry.display.countText)
                         .font(.system(size: 13, weight: .bold))
                 }
-                if let emptyMessage = entry.display.emptyMessage {
+                if let emptyMessage = entry.display.rectangularEmptyMessage {
                     Text(emptyMessage)
                         .font(.system(size: 11, weight: .medium))
                         .minimumScaleFactor(0.8)

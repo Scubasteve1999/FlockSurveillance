@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import MapKit
 import WidgetKit
 
 enum WidgetBridge {
@@ -29,6 +30,8 @@ enum WidgetBridge {
         guard let defaults else { return }
         defaults.set(coordinate.latitude, forKey: homeLatKey)
         defaults.set(coordinate.longitude, forKey: homeLonKey)
+        // Pins loaded around the old Home say nothing about the new one.
+        WidgetSnapshotStore.forgetNearbyLoaded()
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -60,7 +63,9 @@ enum WidgetBridge {
         )
     }
 
-    static func writeNearbySnapshot(from cameras: [ALPRCamera]) {
+    /// `loadedRegion` is the area a successful fetch covered, or nil when nothing new was loaded.
+    /// Only a load covering the full radius around Home lets the widget show 0 / Clear.
+    static func writeNearbySnapshot(from cameras: [ALPRCamera], loadedRegion: MKCoordinateRegion?) {
         guard let defaults, let home = homeCoordinate() else { return }
         let origin = CLLocation(latitude: home.latitude, longitude: home.longitude)
         let nearby = cameras
@@ -71,6 +76,12 @@ enum WidgetBridge {
         defaults.set(nearby.count, forKey: nearbyCountKey)
         defaults.set(nearby.first?.1 ?? -1, forKey: nearestMetersKey)
         defaults.set(Date().timeIntervalSince1970, forKey: updatedAtKey)
+        let homeArea = MKCoordinateRegion(
+            center: home, latitudinalMeters: radiusMeters * 2, longitudinalMeters: radiusMeters * 2
+        )
+        if let loadedRegion, GeoHelpers.region(loadedRegion, covers: homeArea) {
+            WidgetSnapshotStore.markNearbyLoaded()
+        }
 
         // Keep App Group points in sync so the widget refresh intent can recompute.
         let points = cameras

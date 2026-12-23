@@ -270,7 +270,7 @@ final class GeoHelpersTests: XCTestCase {
 
         XCTAssertEqual(
             GeoHelpers.placeScore(cameras: [], near: origin, radiusMeters: 1609.34).headline,
-            "Your block looks clear"
+            "Your block has no mapped pins"
         )
     }
 

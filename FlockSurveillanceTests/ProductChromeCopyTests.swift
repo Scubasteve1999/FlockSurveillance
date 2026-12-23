@@ -117,7 +117,7 @@ final class ProductChromeCopyTests: XCTestCase {
     /// Calm, factual copy only: the app knows phone GPS near mapped OSM pins, nothing more.
     /// Case-insensitive, word-boundary.
     private static let bannedFramingPattern =
-        #"(?i)\b(overwatch|watchedness|watched|threat|classified|dossier|hot zone|safest|radar|tracker|speed camera|arm|scan|lock)\b"#
+        #"(?i)\b(overwatch|watchedness|watched|threat|classified|dossier|hot zone|safest|radar|tracker|speed camera|arm|scan|lock|cleared|dodg\w*|exposure)\b"#
 
     /// Exact literals allowed to contain a banned word. Justify every entry.
     private static let bannedFramingAllowlist: [(file: String, literal: String)] = [

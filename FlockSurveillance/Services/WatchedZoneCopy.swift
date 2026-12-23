@@ -5,20 +5,22 @@ import Foundation
 enum WatchedZoneCopy {
     static let enteringTitle = "PIN ZONE"
     static let stillInsideTitle = "STILL IN PIN ZONE"
-    static let leftTitle = "CLEARED PINS"
+    static let leftTitle = "LEFT PIN ZONE"
 
     static func enteringBody(cameraTitle: String, radiusFeet: Int) -> String {
         "\(cameraTitle) within ~\(radiusFeet) ft — mapped OSM pin, not a plate-read alert."
     }
 
     static func anotherCameraBody(cameraTitle: String, passedCount: Int) -> String {
-        "\(cameraTitle) ahead — mapped pin \(passedCount) on this stretch."
+        passedCount == 1
+            ? "\(cameraTitle) — 1 mapped pin on this stretch."
+            : "\(cameraTitle) — \(passedCount) mapped pins on this stretch."
     }
 
     static func leftBody(passedCount: Int) -> String {
         passedCount == 1
-            ? "You cleared 1 mapped ALPR pin on that stretch."
-            : "You cleared \(passedCount) mapped ALPR pins on that stretch."
+            ? "You passed 1 mapped ALPR pin on that stretch."
+            : "You passed \(passedCount) mapped ALPR pins on that stretch."
     }
 
     static let hudActiveLabel = "PIN ZONE"

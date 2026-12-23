@@ -109,7 +109,7 @@ struct EntranceSiteDetailSheet: View {
     }
 
     private var flags: some View {
-        Text("Reconstruction, not official sites. Pin ≠ 2022 Utility camera. Utility ≠ Flock. Does not watch plates or feed alerts.")
+        Text("Reconstruction, not official sites. Pin ≠ 2022 Utility camera. Utility ≠ Flock. Not a plate reader and never feeds alerts.")
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(AppTheme.mutedForeground)
             .fixedSize(horizontal: false, vertical: true)

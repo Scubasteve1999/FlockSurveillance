@@ -2,6 +2,23 @@ import CoreLocation
 import Foundation
 import WidgetKit
 
+/// Count, density and empty state for the Home widget. No density (so never "Clear") until loaded.
+struct NearbyWidgetDisplay: Equatable, Sendable {
+    let count: Int
+    let hasLoaded: Bool
+
+    var countText: String { hasLoaded ? "\(count)" : "—" }
+
+    /// Pins within 1 mi of Home on the shared ladder — same words and colors as Place Score.
+    var density: PinDensity? {
+        hasLoaded ? PinDensity(count: count, scale: .nearPlace) : nil
+    }
+
+    var emptyMessage: String? {
+        hasLoaded ? nil : "Open Flock Surveillance to load mapped pins near Home."
+    }
+}
+
 /// App Group helpers shared by the app and the widget extension so the
 /// interactive refresh control can recompute nearby counts without opening
 /// the main process.
@@ -12,6 +29,8 @@ enum WidgetSnapshotStore {
     static let homeLatKey = "homeLatitude"
     static let homeLonKey = "homeLongitude"
     static let updatedAtKey = "updatedAt"
+    /// Set once a fetch has covered the area around Home; removed when the cache or Home changes.
+    static let hasLoadedNearbyKey = "hasLoadedNearby"
     static let cameraPointsKey = "widgetCameraPoints"
     static let radiusMeters: CLLocationDistance = 1609.34
 
@@ -57,11 +76,27 @@ enum WidgetSnapshotStore {
 
     static func clearNearbySnapshot() {
         guard let defaults else { return }
-        defaults.set(0, forKey: nearbyCountKey)
-        defaults.set(-1, forKey: nearestMetersKey)
-        defaults.set(Date().timeIntervalSince1970, forKey: updatedAtKey)
+        for key in [nearbyCountKey, nearestMetersKey, updatedAtKey, hasLoadedNearbyKey] {
+            defaults.removeObject(forKey: key)
+        }
         clearCameraPoints()
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    static func markNearbyLoaded() {
+        defaults?.set(true, forKey: hasLoadedNearbyKey)
+    }
+
+    static func forgetNearbyLoaded() {
+        defaults?.removeObject(forKey: hasLoadedNearbyKey)
+    }
+
+    /// What the Home widget may show. A saved 0 only counts once the area around Home has loaded;
+    /// saved pins speak for themselves (including snapshots from before the flag existed).
+    static func nearbyDisplay() -> NearbyWidgetDisplay {
+        let count = defaults?.integer(forKey: nearbyCountKey) ?? 0
+        let hasLoaded = defaults?.bool(forKey: hasLoadedNearbyKey) ?? false
+        return NearbyWidgetDisplay(count: count, hasLoaded: hasLoaded || count > 0)
     }
 
     /// Recompute 1 mi nearby count from the last App Group camera points + Home.

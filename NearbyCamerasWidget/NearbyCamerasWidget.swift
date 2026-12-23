@@ -4,7 +4,7 @@ import WidgetKit
 
 struct NearbyCamerasEntry: TimelineEntry {
     let date: Date
-    let count: Int
+    let display: NearbyWidgetDisplay
     let nearestMeters: Double?
     let hasHome: Bool
     let updatedAt: Date?
@@ -12,7 +12,7 @@ struct NearbyCamerasEntry: TimelineEntry {
 
 struct NearbyCamerasProvider: TimelineProvider {
     func placeholder(in context: Context) -> NearbyCamerasEntry {
-        NearbyCamerasEntry(date: .now, count: 12, nearestMeters: 240, hasHome: true, updatedAt: .now)
+        NearbyCamerasEntry(date: .now, display: .init(count: 12, hasLoaded: true), nearestMeters: 240, hasHome: true, updatedAt: .now)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (NearbyCamerasEntry) -> Void) {
@@ -28,13 +28,13 @@ struct NearbyCamerasProvider: TimelineProvider {
     private func currentEntry() -> NearbyCamerasEntry {
         let defaults = UserDefaults(suiteName: AppIdentity.appGroupID)
         let hasHome = defaults?.object(forKey: "homeLatitude") != nil
-        let count = defaults?.integer(forKey: "nearbyCount") ?? 0
+        let display = WidgetSnapshotStore.nearbyDisplay()
         let nearest = defaults?.double(forKey: "nearestMeters") ?? -1
         let updated = defaults?.object(forKey: "updatedAt") as? TimeInterval
         return NearbyCamerasEntry(
             date: .now,
-            count: count,
-            nearestMeters: nearest >= 0 ? nearest : nil,
+            display: display,
+            nearestMeters: display.hasLoaded && nearest >= 0 ? nearest : nil,
             hasHome: hasHome,
             updatedAt: updated.map { Date(timeIntervalSince1970: $0) }
         )
@@ -45,17 +45,21 @@ struct NearbyCamerasWidgetView: View {
     var entry: NearbyCamerasEntry
     @Environment(\.widgetFamily) private var family
 
-    /// Pins within 1 mi of Home on the shared ladder — same words and colors as Place Score.
-    private var density: PinDensity {
-        PinDensity(count: entry.count, scale: .nearPlace)
+    private var pinCountLabel: String {
+        entry.display.count == 1 ? "1 pin" : "\(entry.display.count) pins"
     }
 
-    private var densityLabel: String { density.label }
+    private var inlineText: String {
+        guard entry.hasHome else { return "Set Home in Settings" }
+        guard let density = entry.display.density else {
+            return [entry.display.countText, entry.display.emptyMessage].compactMap { $0 }.joined(separator: " · ")
+        }
+        return "\(pinCountLabel) · \(density.label)"
+    }
 
-    private var densityColor: Color { density.color }
-
-    private var pinCountLabel: String {
-        entry.count == 1 ? "1 pin" : "\(entry.count) pins"
+    private var circularAccessibilityLabel: String {
+        guard entry.hasHome else { return "Set Home in Settings" }
+        return entry.display.emptyMessage ?? "\(pinCountLabel) mapped near Home"
     }
 
     var body: some View {
@@ -65,7 +69,7 @@ struct NearbyCamerasWidgetView: View {
         case .accessoryRectangular:
             accessoryRectangular
         case .accessoryInline:
-            Text(entry.hasHome ? "\(pinCountLabel) · \(densityLabel)" : "Set Home in Settings")
+            Text(inlineText)
                 .widgetURL(AppIdentity.mapURL)
         default:
             systemView
@@ -79,16 +83,12 @@ struct NearbyCamerasWidgetView: View {
                 Image(systemName: "eye.fill")
                     .font(.system(size: 11, weight: .semibold))
                 if entry.hasHome {
-                    Text("\(entry.count)")
+                    Text(entry.display.countText)
                         .font(.system(size: 18, weight: .black))
                 }
             }
         }
-        .accessibilityLabel(
-            entry.hasHome
-                ? "\(pinCountLabel) mapped near Home"
-                : "Set Home in Settings"
-        )
+        .accessibilityLabel(circularAccessibilityLabel)
         .containerBackground(for: .widget) { Color.clear }
         .widgetURL(AppIdentity.mapURL)
     }
@@ -100,8 +100,18 @@ struct NearbyCamerasWidgetView: View {
                 .tracking(0.5)
                 .accessibilityLabel(AppIdentity.displayName)
             if entry.hasHome {
-                Text("\(pinCountLabel.uppercased()) · \(densityLabel)")
-                    .font(.system(size: 13, weight: .bold))
+                if let density = entry.display.density {
+                    Text("\(pinCountLabel.uppercased()) · \(density.label)")
+                        .font(.system(size: 13, weight: .bold))
+                } else {
+                    Text(entry.display.countText)
+                        .font(.system(size: 13, weight: .bold))
+                }
+                if let emptyMessage = entry.display.emptyMessage {
+                    Text(emptyMessage)
+                        .font(.system(size: 11, weight: .medium))
+                        .minimumScaleFactor(0.8)
+                }
                 if let nearest = entry.nearestMeters {
                     Text("NEAR \(format(nearest))")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
@@ -126,22 +136,22 @@ struct NearbyCamerasWidgetView: View {
                     .foregroundStyle(AppTheme.primary)
                     .accessibilityLabel(AppIdentity.displayName)
                 Spacer()
-                if entry.hasHome {
-                    Text(densityLabel)
+                if entry.hasHome, let density = entry.display.density {
+                    Text(density.label)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(densityColor)
+                        .foregroundStyle(density.color)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(densityColor.opacity(0.15))
+                        .background(density.color.opacity(0.15))
                         .overlay(
-                            Capsule().stroke(densityColor.opacity(0.35), lineWidth: 1)
+                            Capsule().stroke(density.color.opacity(0.35), lineWidth: 1)
                         )
                         .clipShape(Capsule())
                 }
             }
 
             if entry.hasHome {
-                Text("\(entry.count)")
+                Text(entry.display.countText)
                     .font(.system(size: 36, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                 Text("MAPPED PINS NEAR HOME")
@@ -152,7 +162,11 @@ struct NearbyCamerasWidgetView: View {
                         .font(.system(size: 13, weight: .black, design: .monospaced))
                         .foregroundStyle(AppTheme.accent)
                 }
-                if let updatedAt = entry.updatedAt {
+                if let emptyMessage = entry.display.emptyMessage {
+                    Text(emptyMessage)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                } else if let updatedAt = entry.updatedAt {
                     HStack(spacing: 6) {
                         Text(relative(updatedAt))
                             .font(.system(size: 10, weight: .medium, design: .monospaced))

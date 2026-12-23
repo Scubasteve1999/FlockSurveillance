@@ -124,7 +124,7 @@ final class PendingReport {
     var statusSubtitle: String {
         switch kind {
         case .newCamera:
-            return status == .landed ? "Camera mapped nearby" : "Unmapped camera report"
+            return status == .landed ? "Pin mapped nearby" : "Unmapped pin report"
         case .wrongInfo:
             return "Correction report"
         case .removed:

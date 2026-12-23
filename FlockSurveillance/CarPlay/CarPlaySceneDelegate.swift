@@ -66,7 +66,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 CPInformationItem(title: "Next pin", detail: nextLabel),
                 CPInformationItem(title: "Distance", detail: distance),
                 CPInformationItem(title: "Remaining", detail: session.camerasRemaining == 1 ? "1 pin" : "\(session.camerasRemaining) pins"),
-                CPInformationItem(title: "Exposure", detail: session.exposureLabel)
+                CPInformationItem(title: "Mapped density", detail: session.exposureLabel)
             ]
         } else {
             items = [

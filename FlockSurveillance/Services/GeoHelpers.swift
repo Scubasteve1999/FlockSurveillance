@@ -553,7 +553,7 @@ struct PlaceScore: Identifiable, Equatable, Hashable {
     var headline: String {
         let subject = isPersonal ? "Your block" : "This area"
         switch density {
-        case .clear: return "\(subject) looks clear"
+        case .clear: return "\(subject) has no mapped pins"
         case .light: return "\(subject) has light mapped pins"
         case .moderate: return "\(subject) has moderate mapped pins"
         case .heavy: return "\(subject) has heavy mapped pins"

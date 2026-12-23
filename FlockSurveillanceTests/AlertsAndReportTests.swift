@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import XCTest
 @testable import FlockSurveillance
 
@@ -70,6 +71,98 @@ final class AlertsAndReportTests: XCTestCase {
         XCTAssertEqual(result.count, 1)
         XCTAssertNotNil(result.nearestMeters)
         XCTAssertLessThan(result.nearestMeters ?? 9999, WidgetSnapshotStore.radiusMeters)
+    }
+
+    // MARK: - Home widget empty state
+
+    private static let widgetKeys = [
+        WidgetSnapshotStore.homeLatKey, WidgetSnapshotStore.homeLonKey,
+        WidgetSnapshotStore.nearbyCountKey, WidgetSnapshotStore.nearestMetersKey,
+        WidgetSnapshotStore.updatedAtKey, WidgetSnapshotStore.hasLoadedNearbyKey,
+        WidgetSnapshotStore.cameraPointsKey
+    ]
+
+    private func freshWidgetDefaults() throws -> UserDefaults {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: WidgetSnapshotStore.appGroupID))
+        Self.widgetKeys.forEach { defaults.removeObject(forKey: $0) }
+        addTeardownBlock {
+            let defaults = UserDefaults(suiteName: WidgetSnapshotStore.appGroupID)
+            Self.widgetKeys.forEach { defaults?.removeObject(forKey: $0) }
+        }
+        return defaults
+    }
+
+    private func region(_ latitude: Double, _ longitude: Double) -> MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: .init(latitude: latitude, longitude: longitude),
+            span: .init(latitudeDelta: 0.2, longitudeDelta: 0.2)
+        )
+    }
+
+    private func assertWidgetShowsNotLoaded(_ message: String, line: UInt = #line) {
+        let display = WidgetSnapshotStore.nearbyDisplay()
+        XCTAssertEqual(display.countText, "—", message, line: line)
+        XCTAssertNil(display.density, "\(message): no Clear badge", line: line)
+        XCTAssertEqual(
+            display.emptyMessage, "Open Flock Surveillance to load mapped pins near Home.", message, line: line
+        )
+    }
+
+    func testWidgetWithoutLoadedSnapshotShowsDashAndNoClear() throws {
+        _ = try freshWidgetDefaults()
+        assertWidgetShowsNotLoaded("Nothing saved")
+
+        // The widget's refresh button writes a 0 count, which is not a load.
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        WidgetSnapshotStore.recomputeNearbyFromHome()
+        assertWidgetShowsNotLoaded("Refresh with no pins saved")
+
+        // Nor is loading some other city, e.g. a seed metro.
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(33.75, -84.39))
+        assertWidgetShowsNotLoaded("Loaded elsewhere")
+    }
+
+    func testWidgetShowsClearOnlyAfterHomeAreaLoadsAndDashAfterCacheClear() throws {
+        _ = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(35.15, -90.05))
+        let loaded = WidgetSnapshotStore.nearbyDisplay()
+        XCTAssertEqual(loaded.countText, "0")
+        XCTAssertEqual(loaded.density, .clear)
+        XCTAssertNil(loaded.emptyMessage)
+
+        WidgetSnapshotStore.clearNearbySnapshot()
+        assertWidgetShowsNotLoaded("Cache cleared")
+    }
+
+    func testWidgetForgetsLoadWhenHomeMoves() throws {
+        _ = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(35.15, -90.05))
+        WidgetBridge.setHomeCoordinate(.init(latitude: 43.61, longitude: -116.20))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: nil)
+        assertWidgetShowsNotLoaded("Home moved")
+    }
+
+    func testWidgetShowsPinsSavedBeforeLoadTracking() throws {
+        let defaults = try freshWidgetDefaults()
+        defaults.set(6, forKey: WidgetSnapshotStore.nearbyCountKey)
+        let display = WidgetSnapshotStore.nearbyDisplay()
+        XCTAssertEqual(display.countText, "6")
+        XCTAssertEqual(display.density, .moderate)
+    }
+
+    func testWidgetViewAndCacheClearUseLoadState() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let widget = try String(
+            contentsOf: root.appendingPathComponent("NearbyCamerasWidget/NearbyCamerasWidget.swift"), encoding: .utf8
+        )
+        XCTAssertTrue(widget.contains("WidgetSnapshotStore.nearbyDisplay()"))
+        XCTAssertFalse(widget.contains("PinDensity(count:"), "Density must come from the load-aware display")
+        let repository = try String(
+            contentsOf: root.appendingPathComponent("FlockSurveillance/Services/CameraRepository.swift"), encoding: .utf8
+        )
+        XCTAssertFalse(repository.contains("writeNearbySnapshot(from: []"), "A cache clear is not a load")
     }
 
     // MARK: - OSM report note text

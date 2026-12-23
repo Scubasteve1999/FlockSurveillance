@@ -1407,7 +1407,7 @@ private struct PendingReportAnnotationView: View {
                 .foregroundStyle(AppTheme.accent)
         }
         .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-        .accessibilityLabel("Pending camera report")
+        .accessibilityLabel("Pending pin report")
     }
 }
 

@@ -143,7 +143,7 @@ final class SensorAtlasStoreTests: XCTestCase {
         XCTAssertFalse(body.lowercased().contains("pinged"))
         XCTAssertEqual(WatchedZoneCopy.enteringTitle, "PIN ZONE")
         XCTAssertEqual(WatchedZoneCopy.stillInsideTitle, "STILL IN PIN ZONE")
-        XCTAssertEqual(WatchedZoneCopy.leftTitle, "CLEARED PINS")
+        XCTAssertEqual(WatchedZoneCopy.leftTitle, "LEFT PIN ZONE")
         XCTAssertEqual(WatchedZoneCopy.hudActiveLabel, "PIN ZONE")
         for title in [
             WatchedZoneCopy.enteringTitle,
@@ -152,7 +152,16 @@ final class SensorAtlasStoreTests: XCTestCase {
         ] {
             XCTAssertFalse(title.contains("GRID"), "\(title) must not use GRID language")
         }
-        XCTAssertTrue(WatchedZoneCopy.leftBody(passedCount: 2).contains("cleared"))
+        XCTAssertEqual(WatchedZoneCopy.leftBody(passedCount: 1), "You passed 1 mapped ALPR pin on that stretch.")
+        XCTAssertEqual(WatchedZoneCopy.leftBody(passedCount: 2), "You passed 2 mapped ALPR pins on that stretch.")
+        XCTAssertEqual(
+            WatchedZoneCopy.anotherCameraBody(cameraTitle: "Main St", passedCount: 1),
+            "Main St — 1 mapped pin on this stretch."
+        )
+        XCTAssertEqual(
+            WatchedZoneCopy.anotherCameraBody(cameraTitle: "Main St", passedCount: 3),
+            "Main St — 3 mapped pins on this stretch."
+        )
         XCTAssertTrue(WatchedZoneCopy.hudActiveSubtitle.lowercased().contains("mapped"))
         XCTAssertTrue(WatchedZoneCopy.hudActiveSubtitle.lowercased().contains("not plate"))
         XCTAssertEqual(

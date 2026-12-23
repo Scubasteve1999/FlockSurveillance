@@ -18,6 +18,31 @@ struct NearbyWidgetDisplay: Equatable, Sendable {
     var emptyMessage: String? {
         hasLoaded ? nil : "Open Flock Surveillance to load mapped pins near Home."
     }
+
+    /// Lock Screen inline fits only a few words before truncating.
+    var inlineEmptyMessage: String? {
+        hasLoaded ? nil : "Not loaded yet"
+    }
+
+    /// Lock Screen rectangular: the full sentence wraps past its two-line height.
+    var rectangularEmptyMessage: String? {
+        hasLoaded ? nil : "Open app to load mapped pins"
+    }
+
+    /// Siri / "Check Nearby Mapped Pins" answer. Never a count (not even 0) before Home's area has loaded.
+    func siriDialog(hasHome: Bool, nearestDistance: String?) -> String {
+        guard hasHome else { return "Set a Home location in Flock Surveillance settings first." }
+        guard hasLoaded else {
+            return "Mapped pins near Home haven't loaded yet. Open Flock Surveillance to load them."
+        }
+        var dialog = count == 1
+            ? "There is 1 mapped pin within a mile of Home."
+            : "There are \(count) mapped pins within a mile of Home."
+        if let nearestDistance {
+            dialog += " The nearest is \(nearestDistance) away."
+        }
+        return dialog
+    }
 }
 
 /// App Group helpers shared by the app and the widget extension so the

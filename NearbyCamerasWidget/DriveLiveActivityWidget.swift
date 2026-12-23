@@ -58,20 +58,20 @@ struct DriveLiveActivityWidget: Widget {
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                         Spacer()
-                        Text("\(context.state.remaining) mapped · \(context.state.exposureLabel)")
+                        Text(context.state.mappedDensitySummary)
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
                 }
             } compactLeading: {
-                Image(systemName: "eye")
+                Image(systemName: "mappin.and.ellipse")
                     .foregroundStyle(AppTheme.primary)
             } compactTrailing: {
                 Text(context.state.distanceLabel)
                     .font(.caption2.weight(.black))
                     .monospacedDigit()
             } minimal: {
-                Image(systemName: "eye.fill")
+                Image(systemName: "mappin.and.ellipse")
                     .foregroundStyle(AppTheme.primary)
             }
         }

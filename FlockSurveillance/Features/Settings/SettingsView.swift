@@ -392,7 +392,7 @@ struct SettingsView: View {
                                 }
 
                                 if didClearCache {
-                                    Text("Cache deleted.")
+                                    Text("Local cache removed.")
                                         .font(AppTypography.rowSubtitle)
                                         .foregroundStyle(AppTheme.mutedForeground)
                                 }

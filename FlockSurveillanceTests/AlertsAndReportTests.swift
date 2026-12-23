@@ -223,6 +223,88 @@ final class AlertsAndReportTests: XCTestCase {
         assertWidgetShowsNotLoaded("Count saved without a covering load")
     }
 
+    // MARK: - Copy leftovers: short empty states, Siri before load, mapped density
+
+    func testLockScreenWidgetsUseShortNotLoadedCopyAndHomeWidgetsKeepFullSentence() throws {
+        _ = try freshWidgetDefaults()
+        let notLoaded = WidgetSnapshotStore.nearbyDisplay()
+        XCTAssertEqual(notLoaded.countText, "—")
+        XCTAssertEqual(notLoaded.inlineEmptyMessage, "Not loaded yet")
+        XCTAssertEqual(notLoaded.rectangularEmptyMessage, "Open app to load mapped pins")
+        XCTAssertEqual(notLoaded.emptyMessage, "Open Flock Surveillance to load mapped pins near Home.")
+
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(35.15, -90.05))
+        let loaded = WidgetSnapshotStore.nearbyDisplay()
+        XCTAssertNil(loaded.inlineEmptyMessage)
+        XCTAssertNil(loaded.rectangularEmptyMessage)
+        XCTAssertNil(loaded.emptyMessage)
+    }
+
+    func testSiriNearbyPinsNeverSaysZeroBeforeHomeAreaLoads() throws {
+        _ = try freshWidgetDefaults()
+        let notLoadedLine = "Mapped pins near Home haven't loaded yet. Open Flock Surveillance to load them."
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        XCTAssertEqual(
+            WidgetSnapshotStore.nearbyDisplay().siriDialog(hasHome: true, nearestDistance: nil), notLoadedLine
+        )
+
+        // A snapshot written from a load somewhere else is not a load around Home.
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(33.75, -84.39))
+        XCTAssertEqual(
+            WidgetSnapshotStore.nearbyDisplay().siriDialog(hasHome: true, nearestDistance: "0.2 mi"), notLoadedLine
+        )
+
+        XCTAssertEqual(
+            WidgetSnapshotStore.nearbyDisplay().siriDialog(hasHome: false, nearestDistance: nil),
+            "Set a Home location in Flock Surveillance settings first."
+        )
+
+        // Cache cleared after a real load goes back to "not loaded".
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(35.15, -90.05))
+        WidgetSnapshotStore.clearNearbySnapshot()
+        XCTAssertEqual(
+            WidgetSnapshotStore.nearbyDisplay().siriDialog(hasHome: true, nearestDistance: nil), notLoadedLine
+        )
+    }
+
+    func testSiriNearbyPinsSpeaksCountOnlyAfterHomeAreaLoads() throws {
+        _ = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(35.15, -90.05))
+        XCTAssertEqual(
+            WidgetSnapshotStore.nearbyDisplay().siriDialog(hasHome: true, nearestDistance: nil),
+            "There are 0 mapped pins within a mile of Home."
+        )
+
+        let pins = (0..<3).map { i in
+            ALPRCamera(
+                id: "pin-\(i)", latitude: 35.1501 + Double(i) * 0.0001, longitude: -90.05,
+                manufacturer: "Flock Safety"
+            )
+        }
+        WidgetBridge.writeNearbySnapshot(from: pins, loadedRegion: region(35.15, -90.05))
+        XCTAssertEqual(
+            WidgetSnapshotStore.nearbyDisplay().siriDialog(hasHome: true, nearestDistance: "120 ft"),
+            "There are 3 mapped pins within a mile of Home. The nearest is 120 ft away."
+        )
+        XCTAssertEqual(
+            NearbyWidgetDisplay(count: 1, hasLoaded: true).siriDialog(hasHome: true, nearestDistance: nil),
+            "There is 1 mapped pin within a mile of Home."
+        )
+    }
+
+    func testDynamicIslandLabelsDensityWordAsMappedDensity() {
+        let state = DriveActivityAttributes.ContentState(
+            nextLabel: "Next mapped pin", distanceLabel: "0.4 mi", remaining: 3, exposureLabel: "LIGHT"
+        )
+        XCTAssertEqual(state.mappedDensitySummary, "3 mapped · Light density")
+        let clear = DriveActivityAttributes.ContentState(
+            nextLabel: "No pins ahead", distanceLabel: "—", remaining: 0, exposureLabel: "CLEAR"
+        )
+        XCTAssertEqual(clear.mappedDensitySummary, "0 mapped · Clear density")
+    }
+
     // MARK: - OSM report note text
 
     func testNewCameraNoteIncludesStructuredFields() {

@@ -80,7 +80,7 @@ struct NearbyCamerasWidgetView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
-                Image(systemName: "eye.fill")
+                Image(systemName: "mappin.and.ellipse")
                     .font(.system(size: 11, weight: .semibold))
                 if entry.hasHome {
                     Text(entry.display.countText)

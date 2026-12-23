@@ -302,7 +302,18 @@ final class AlertsAndReportTests: XCTestCase {
         let clear = DriveActivityAttributes.ContentState(
             nextLabel: "No pins ahead", distanceLabel: "—", remaining: 0, exposureLabel: "CLEAR"
         )
-        XCTAssertEqual(clear.mappedDensitySummary, "0 mapped · Clear density")
+        XCTAssertEqual(clear.mappedDensitySummary, "No mapped pins on this route")
+    }
+
+    func testDynamicIslandSaysNoMappedPinsAheadOnceAllRoutePinsArePassed() {
+        let passedAll = DriveActivityAttributes.ContentState(
+            nextLabel: "No pins ahead", distanceLabel: "—", remaining: 0, exposureLabel: "MODERATE"
+        )
+        XCTAssertEqual(passedAll.mappedDensitySummary, "No mapped pins ahead")
+        let oneLeft = DriveActivityAttributes.ContentState(
+            nextLabel: "Next mapped pin", distanceLabel: "0.2 mi", remaining: 1, exposureLabel: "HEAVY"
+        )
+        XCTAssertEqual(oneLeft.mappedDensitySummary, "1 mapped · Heavy density")
     }
 
     // MARK: - OSM report note text

@@ -106,6 +106,19 @@ enum GeoHelpers {
             && coordinate.longitude >= lonMin && coordinate.longitude <= lonMax
     }
 
+    /// True when `outer` covers all four edges of `inner` (with tolerance for float/grid rounding).
+    static func region(_ outer: MKCoordinateRegion, covers inner: MKCoordinateRegion) -> Bool {
+        let tolerance = 1e-5
+        let outerLatHalf = abs(outer.span.latitudeDelta) / 2
+        let outerLonHalf = abs(outer.span.longitudeDelta) / 2
+        let innerLatHalf = abs(inner.span.latitudeDelta) / 2
+        let innerLonHalf = abs(inner.span.longitudeDelta) / 2
+        return inner.center.latitude - innerLatHalf >= outer.center.latitude - outerLatHalf - tolerance
+            && inner.center.latitude + innerLatHalf <= outer.center.latitude + outerLatHalf + tolerance
+            && inner.center.longitude - innerLonHalf >= outer.center.longitude - outerLonHalf - tolerance
+            && inner.center.longitude + innerLonHalf <= outer.center.longitude + outerLonHalf + tolerance
+    }
+
     /// Finite lat/lon in valid geographic range (rejects deep-link garbage).
     static func isValidMapCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
         CLLocationCoordinate2DIsValid(coordinate)
@@ -127,6 +140,48 @@ enum GeoHelpers {
     /// Publish / burn auto Place Score when we have nearby cameras or a settled Clear.
     static func shouldCommitPlaceScore(cameraCount: Int, settled: Bool) -> Bool {
         cameraCount > 0 || settled
+    }
+
+    /// Maximum age of a GPS fix eligible to auto-center the map at launch (rejects stale cached fixes).
+    static let maxLaunchFixAge: TimeInterval = 60
+
+    /// Where the map should jump once fresh GPS is known after launch, or nil to leave it alone.
+    /// Memphis is only the placeholder until then; never move a map the user or a link has placed.
+    static func launchRegion(
+        location: CLLocation?,
+        alreadyPlaced: Bool,
+        positionedByUser: Bool,
+        isPlacingReport: Bool = false,
+        now: Date = .now
+    ) -> MKCoordinateRegion? {
+        guard let location,
+              location.horizontalAccuracy >= 0,
+              now.timeIntervalSince(location.timestamp) <= maxLaunchFixAge
+        else { return nil }
+        return launchRegion(
+            userCoordinate: location.coordinate,
+            alreadyPlaced: alreadyPlaced,
+            positionedByUser: positionedByUser,
+            isPlacingReport: isPlacingReport
+        )
+    }
+
+    /// Where the map should jump once GPS is known after launch, or nil to leave it alone.
+    /// Memphis is only the placeholder until then; never move a map the user or a link has placed,
+    /// or one whose crosshair is being used to place a report.
+    static func launchRegion(
+        userCoordinate: CLLocationCoordinate2D?,
+        alreadyPlaced: Bool,
+        positionedByUser: Bool,
+        isPlacingReport: Bool = false
+    ) -> MKCoordinateRegion? {
+        guard !alreadyPlaced, !positionedByUser, !isPlacingReport,
+              let userCoordinate, isValidMapCoordinate(userCoordinate)
+        else { return nil }
+        return MKCoordinateRegion(
+            center: userCoordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+        )
     }
 
     static func isRegionTooLargeForFullFetch(_ region: MKCoordinateRegion) -> Bool {
@@ -546,5 +601,54 @@ struct PlaceScore: Identifiable, Equatable, Hashable {
 
     static func == (lhs: PlaceScore, rhs: PlaceScore) -> Bool {
         lhs.id == rhs.id
+    }
+}
+
+/// What to tell someone who asked for a Place Score that can't be shown yet. Derived from live
+/// fetch state, so a request replaced by a newer fetch still ends instead of checking forever.
+enum PlaceScoreNotice: Equatable {
+    case checking
+    case noData
+
+    var text: String {
+        switch self {
+        case .checking: return "Checking for mapped pins here…"
+        case .noData: return "No pin data for this spot right now, so there's no score yet."
+        }
+    }
+
+    /// Nil when there is no request waiting, the app asked on its own, or the score can be shown.
+    static func make(
+        hasPendingRequest: Bool,
+        isAutomatic: Bool,
+        hasScore: Bool,
+        isSettled: Bool,
+        isFetching: Bool
+    ) -> PlaceScoreNotice? {
+        guard hasPendingRequest, !isAutomatic, !hasScore, !isSettled else { return nil }
+        return isFetching ? .checking : .noData
+    }
+}
+
+/// Whether the map needs a fetch for its own viewport, given what is loaded and in flight.
+enum ViewportReload: Equatable {
+    case none
+    case now
+    /// Scheduling now would replace an in-flight Place Score fetch; reload once it finishes.
+    case afterScore
+
+    /// - Parameter active: Region of the pending or running fetch, nil when idle.
+    static func decide(
+        viewport: MKCoordinateRegion,
+        fetched: MKCoordinateRegion?,
+        active: MKCoordinateRegion?,
+        pendingScore: CLLocationCoordinate2D?
+    ) -> ViewportReload {
+        if let fetched, GeoHelpers.region(fetched, covers: viewport) { return .none }
+        if let active {
+            if GeoHelpers.region(active, covers: viewport) { return .none }
+            if let pendingScore, GeoHelpers.region(active, contains: pendingScore) { return .afterScore }
+        }
+        return .now
     }
 }

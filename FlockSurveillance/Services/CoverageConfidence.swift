@@ -2,6 +2,28 @@ import CoreLocation
 import Foundation
 import MapKit
 
+/// What the map may say about density in view. Zero pins only reads as Clear once a fetch has
+/// covered the viewport; a failed or pending fetch is an unknown, never a Clear.
+enum DensityReading: Equatable {
+    case known(PinDensity)
+    case checking
+    case noData
+
+    /// Nil while the pin count can't be trusted.
+    var level: PinDensity? {
+        if case .known(let density) = self { return density }
+        return nil
+    }
+
+    var label: String {
+        switch self {
+        case .known(let density): return density.label
+        case .checking: return "Checking"
+        case .noData: return "No data"
+        }
+    }
+}
+
 /// Viewport trust readout for the radar instrument.
 struct CoverageConfidence: Equatable {
     enum FetchState: Equatable {
@@ -16,6 +38,7 @@ struct CoverageConfidence: Equatable {
     let facingPercent: Int
     let state: FetchState
     let freshnessShort: String?
+    let densityReading: DensityReading
 
     /// Two-line instrument readout, e.g. `Fetched · 42 mapped pins · 3m` / `18% of mapped pins have a direction tag`.
     /// The percentage is the share of viewport OSM pins that have a direction tag — not coverage, not heading toward the user.
@@ -63,6 +86,8 @@ struct CoverageConfidence: Equatable {
         lastError: String?,
         lastSuccessfulFetchAt: Date?,
         hasViewportFetch: Bool,
+        isFetchPending: Bool = false,
+        lastFetchFailed: Bool = false,
         now: Date = .now
     ) -> CoverageConfidence {
         make(
@@ -74,6 +99,8 @@ struct CoverageConfidence: Equatable {
             lastError: lastError,
             lastSuccessfulFetchAt: lastSuccessfulFetchAt,
             hasViewportFetch: hasViewportFetch,
+            isFetchPending: isFetchPending,
+            lastFetchFailed: lastFetchFailed,
             now: now
         )
     }
@@ -88,18 +115,22 @@ struct CoverageConfidence: Equatable {
         lastError: String?,
         lastSuccessfulFetchAt: Date?,
         hasViewportFetch: Bool,
+        isFetchPending: Bool = false,
+        lastFetchFailed: Bool = false,
         now: Date = .now
     ) -> CoverageConfidence {
         let state: FetchState
         let hasPins = visibleCount > 0
         // Pins already on screen are never "Loading" — that footer flickered as
         // `Loading · 116 pins` during refresh. Fetched / cached / error only.
-        if isLoading && !hasPins {
+        if (isLoading || isFetchPending) && !hasPins {
             state = .loading
-        } else if isSeeding && !hasPins {
-            state = .seeding
-        } else if lastError != nil, !isServingStale || !hasPins {
+        } else if (lastError != nil || lastFetchFailed), !isServingStale || !hasPins {
+            // Ahead of seeding: the metro seed runs for minutes and says nothing about this
+            // viewport, so it must not hide that the viewport's own fetch failed.
             state = .error
+        } else if isSeeding && !hasPins && !hasViewportFetch {
+            state = .seeding
         } else if isServingStale || !hasViewportFetch {
             // Cold cache / seed-only / failed-fetch fallback — not a fresh viewport fetch.
             state = .stale
@@ -111,8 +142,34 @@ struct CoverageConfidence: Equatable {
             visibleCount: visibleCount,
             facingPercent: facingPercent,
             state: state,
-            freshnessShort: shortFreshness(from: lastSuccessfulFetchAt, now: now)
+            freshnessShort: shortFreshness(from: lastSuccessfulFetchAt, now: now),
+            densityReading: densityReading(
+                visibleCount: visibleCount,
+                state: state,
+                isServingStale: isServingStale,
+                hasCompletedFetch: lastSuccessfulFetchAt != nil
+            )
         )
+    }
+
+    private static func densityReading(
+        visibleCount: Int,
+        state: FetchState,
+        isServingStale: Bool,
+        hasCompletedFetch: Bool
+    ) -> DensityReading {
+        guard visibleCount == 0 else {
+            return .known(PinDensity(count: visibleCount, scale: .inView))
+        }
+        switch state {
+        case .fetched: return .known(.clear)
+        case .loading, .seeding: return .checking
+        // Before any fetch has completed (and nothing failed), treat as checking.
+        // Once a fetch has completed without covering this viewport (partial zoom, Place Score, AR),
+        // nothing is in flight so report No data instead of sticking on Checking.
+        case .stale: return (isServingStale || hasCompletedFetch) ? .noData : .checking
+        case .error: return .noData
+        }
     }
 
     /// Refuse absent diffs when the remote set looks like a truncated mirror vs known density.

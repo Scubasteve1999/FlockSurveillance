@@ -252,4 +252,91 @@ final class CoverageConfidenceTests: XCTestCase {
         XCTAssertTrue(cachedWhileRefresh.instrumentLine.hasPrefix("Cached"))
         XCTAssertFalse(cachedWhileRefresh.instrumentLine.contains("Loading"))
     }
+
+    // MARK: - Density reading: zero pins is only Clear after a covering fetch
+
+    private func reading(
+        pins: Int = 0,
+        isLoading: Bool = false,
+        isSeeding: Bool = false,
+        isServingStale: Bool = false,
+        lastError: String? = nil,
+        lastSuccessfulFetchAt: Date? = nil,
+        hasViewportFetch: Bool = false,
+        isFetchPending: Bool = false,
+        lastFetchFailed: Bool = false
+    ) -> DensityReading {
+        CoverageConfidence.make(
+            visibleCount: pins,
+            facingPercent: 0,
+            isLoading: isLoading,
+            isSeeding: isSeeding,
+            isServingStale: isServingStale,
+            lastError: lastError,
+            lastSuccessfulFetchAt: lastSuccessfulFetchAt,
+            hasViewportFetch: hasViewportFetch,
+            isFetchPending: isFetchPending,
+            lastFetchFailed: lastFetchFailed
+        ).densityReading
+    }
+
+    func testFailedFetchWithNoPinsIsNeverClear() {
+        // Overpass 429 / 502 / timeout with an empty cache, then with cached pins elsewhere.
+        XCTAssertEqual(reading(lastError: "Too many requests"), .noData)
+        XCTAssertEqual(reading(isServingStale: true, lastError: "Too many requests"), .noData)
+        // A failure still reads as unknown when an older fetch covered this viewport.
+        XCTAssertEqual(reading(lastError: "Timed out", hasViewportFetch: true), .noData)
+        XCTAssertEqual(reading(isServingStale: true), .noData)
+        // Oversized fetch failure clears lastError and has empty cache (isServingStale == false).
+        XCTAssertEqual(reading(lastFetchFailed: true), .noData)
+        XCTAssertEqual(reading(hasViewportFetch: true, lastFetchFailed: true), .noData)
+        XCTAssertNil(reading(lastError: "Too many requests").level)
+        XCTAssertEqual(DensityReading.noData.label, "No data")
+    }
+
+    func testPendingFetchWithNoPinsReadsChecking() {
+        XCTAssertEqual(reading(), .checking, "Before the first fetch starts")
+        XCTAssertEqual(reading(isLoading: true), .checking)
+        XCTAssertEqual(reading(isSeeding: true), .checking)
+        XCTAssertEqual(reading(lastSuccessfulFetchAt: .now, isFetchPending: true), .checking)
+        XCTAssertNil(reading(isLoading: true).level)
+    }
+
+    func testIdleUncoveredViewportAfterCompletedFetchReadsNoData() {
+        // Place Score, AR, or a partial zoomed-out fetch completed without covering this viewport.
+        XCTAssertEqual(reading(lastSuccessfulFetchAt: .now, hasViewportFetch: false), .noData)
+    }
+
+    func testFailedFetchIsNotHiddenBySeeding() {
+        XCTAssertEqual(reading(isSeeding: true, lastError: "The request timed out."), .noData)
+        XCTAssertEqual(reading(isSeeding: true, lastFetchFailed: true), .noData)
+        // A retry in flight is still a check, not a verdict.
+        XCTAssertEqual(reading(isLoading: true, isSeeding: true, lastFetchFailed: true), .checking)
+    }
+
+    func testCoveringFetchStaysClearWhileSeeding() {
+        XCTAssertEqual(
+            reading(isSeeding: true, lastSuccessfulFetchAt: .now, hasViewportFetch: true),
+            .known(.clear)
+        )
+        // Another metro's seed finishing says nothing about this viewport.
+        XCTAssertEqual(
+            reading(isSeeding: true, lastSuccessfulFetchAt: .now, hasViewportFetch: false),
+            .checking
+        )
+    }
+
+    func testCoveringFetchWithNoPinsIsClear() {
+        XCTAssertEqual(reading(hasViewportFetch: true), .known(.clear))
+        XCTAssertEqual(reading(hasViewportFetch: true).label, PinDensity.clear.label)
+    }
+
+    func testVisiblePinsKeepTheirDensityWhateverTheFetchState() {
+        for count in [1, 5, 15, 30] {
+            let expected = DensityReading.known(PinDensity(count: count, scale: .inView))
+            XCTAssertEqual(reading(pins: count, hasViewportFetch: true), expected)
+            XCTAssertEqual(reading(pins: count, isLoading: true), expected)
+            XCTAssertEqual(reading(pins: count, isServingStale: true, lastError: "Timed out"), expected)
+        }
+    }
 }

@@ -156,7 +156,7 @@ private struct PlaceScoreShareCard: View {
 
                 // Full-width stack: a side-by-side host column truncated the left lines.
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("HOW MAPPED IS YOUR BLOCK RIGHT NOW?")
+                    Text("HOW MAPPED IS YOUR BLOCK?")
                         .font(.system(size: 11, weight: .heavy, design: .monospaced))
                         .foregroundStyle(AppTheme.accent)
                         .fixedSize(horizontal: false, vertical: true)

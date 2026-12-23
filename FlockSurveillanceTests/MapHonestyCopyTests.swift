@@ -40,7 +40,7 @@ final class MapHonestyCopyTests: XCTestCase {
 
     func testFlockFilterTitleIsNotVendorAffiliation() {
         XCTAssertEqual(CameraFilter.flockOnly.title, "Flock-branded pins")
-        XCTAssertEqual(CameraFilter.all.title, "All ALPRs")
+        XCTAssertEqual(CameraFilter.all.title, "All mapped pins")
         XCTAssertNotEqual(CameraFilter.flockOnly.title, "Flock only")
         XCTAssertFalse(CameraFilter.flockOnly.title.lowercased().contains("flock only"))
         XCTAssertEqual(CameraFilter(rawValue: "Flock only"), .flockOnly)

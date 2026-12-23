@@ -21,7 +21,7 @@ final class InfoPlistKeysTests: XCTestCase {
         )
         XCTAssertEqual(
             info["NSLocationWhenInUseUsageDescription"] as? String,
-            "Flock Surveillance uses your location to show nearby mapped ALPR cameras and route exposure."
+            "Flock Surveillance uses your location to show mapped ALPR pins near you and to compare drives by mapped pins."
         )
     }
 

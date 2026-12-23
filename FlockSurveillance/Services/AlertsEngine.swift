@@ -463,7 +463,7 @@ final class AlertsEngine: NSObject, CLLocationManagerDelegate {
         guard AppPreferences.alertsEnabled, !isSuppressed, !isQuietHours() else { return }
         guard !isInCooldown(cameraID: parsed.cameraID) else { return }
 
-        let title = parsed.title ?? (parsed.isFlock ? "Flock ALPR" : "ALPR camera")
+        let title = parsed.title ?? (parsed.isFlock ? "Flock ALPR" : "Mapped ALPR pin")
         let content = UNMutableNotificationContent()
         switch event {
         case .enteredZone:

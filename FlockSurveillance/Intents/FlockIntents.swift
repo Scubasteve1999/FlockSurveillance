@@ -90,7 +90,7 @@ struct NearbyCamerasIntent: AppIntent {
 
 struct CheckPlaceScoreIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Place Score"
-    static let description = IntentDescription("Opens the map and grades surveillance exposure where you are.")
+    static let description = IntentDescription("Opens the map and shows how mapped your area is, from OpenStreetMap pins.")
     static let openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {

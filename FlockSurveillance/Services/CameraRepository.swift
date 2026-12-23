@@ -310,7 +310,7 @@ final class CameraRepository {
             lastSuccessfulFetchAt = .now
             lastFetchFailed = false
             isServingStale = false
-            WidgetBridge.writeNearbySnapshot(from: cameras)
+            WidgetBridge.writeNearbySnapshot(from: cameras, loadedRegion: GeoHelpers.unionRegion(of: tiles))
             endFetch(generation)
             return seen
         } catch is CancellationError {
@@ -372,7 +372,7 @@ final class CameraRepository {
                         loadedAny = true
                         self.lastSuccessfulFetchAt = .now
                         self.isServingStale = false
-                        WidgetBridge.writeNearbySnapshot(from: self.cameras)
+                        WidgetBridge.writeNearbySnapshot(from: self.cameras, loadedRegion: region)
                     }
                 } catch {
                     // Soft-fail individual seed tiles; continue warming the rest.
@@ -428,7 +428,6 @@ final class CameraRepository {
         AlertCandidateStore.clear()
         WidgetSnapshotStore.clearNearbySnapshot()
         AlertsEngine.shared.clearGeofences()
-        WidgetBridge.writeNearbySnapshot(from: [])
         Task { [weak self] in
             await store.clearAll()
             self?.startSeedIfNeeded()
@@ -436,21 +435,21 @@ final class CameraRepository {
     }
 
     func refreshWidgetSnapshot() {
-        WidgetBridge.writeNearbySnapshot(from: cameras)
+        WidgetBridge.writeNearbySnapshot(from: cameras, loadedRegion: lastFetchedRegion)
     }
 
     /// Soft-hide a camera after a confirmed removal report.
     func hideCamera(id: String) {
         // Optimistic: the pin disappears now; the store persists the hide and we reload.
         setCameras(cameras.filter { $0.id != id })
-        WidgetBridge.writeNearbySnapshot(from: cameras)
+        WidgetBridge.writeNearbySnapshot(from: cameras, loadedRegion: nil)
         guard let store else { return }
         Task { [weak self] in
             guard let self else { return }
             let token = self.nextLoadToken()
             let result = await store.hide(id: id)
             self.apply(result, token: token)
-            WidgetBridge.writeNearbySnapshot(from: self.cameras)
+            WidgetBridge.writeNearbySnapshot(from: self.cameras, loadedRegion: nil)
         }
     }
 

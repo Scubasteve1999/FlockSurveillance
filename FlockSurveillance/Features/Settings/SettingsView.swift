@@ -392,7 +392,7 @@ struct SettingsView: View {
                                 }
 
                                 if didClearCache {
-                                    Text("Cache cleared.")
+                                    Text("Cache deleted.")
                                         .font(AppTypography.rowSubtitle)
                                         .foregroundStyle(AppTheme.mutedForeground)
                                 }
@@ -420,7 +420,7 @@ struct SettingsView: View {
                                 Text("Unknown private: HOA and other private Flocks often never appear in official agency counts.")
                                     .font(AppTypography.footer)
                                     .foregroundStyle(AppTheme.mutedForeground)
-                                Text("Sources: OpenStreetMap; city and county minutes; Atlas of Surveillance (agency/vendor rows, which can lag); bundled FOIA Sharing Network from DeFlock Dane. This app does not store plate reads, does not invent a plate-read score, and cannot see a vendor network. Dodging a mapped pin does not mean you are off the network. Not affiliated with Flock Safety.")
+                                Text("Sources: OpenStreetMap; city and county minutes; Atlas of Surveillance (agency/vendor rows, which can lag); bundled FOIA Sharing Network from DeFlock Dane. This app does not store plate reads, does not invent a plate-read score, and cannot see a vendor network. Going around a mapped pin does not mean you are off the network. Not affiliated with Flock Safety.")
                                     .font(AppTypography.footer)
                                     .foregroundStyle(AppTheme.mutedForeground)
                                 Link(MapHonestyCopy.osmAttribution, destination: MapHonestyCopy.osmCopyrightURL)

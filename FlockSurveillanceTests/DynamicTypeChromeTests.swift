@@ -117,7 +117,7 @@ final class DynamicTypeChromeTests: XCTestCase {
             "Not affiliated with Flock Safety · OSM / DeFlock community · Incomplete map."
         )
         XCTAssertEqual(CameraFilter.flockOnly.title, "Flock-branded pins")
-        XCTAssertEqual(CameraFilter.all.title, "All ALPRs")
+        XCTAssertEqual(CameraFilter.all.title, "All mapped pins")
         XCTAssertEqual(AppIdentity.displayName, "Flock Surveillance")
         XCTAssertEqual(AppIdentity.chromeEyebrow("GEAR"), "FLOCK SURVEILLANCE · GEAR")
         XCTAssertEqual(AppIdentity.chromeEyebrow("MAP"), "FLOCK SURVEILLANCE · MAP")

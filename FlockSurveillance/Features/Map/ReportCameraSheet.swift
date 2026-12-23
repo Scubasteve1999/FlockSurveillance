@@ -178,14 +178,14 @@ struct ReportCameraSheet: View {
                 .foregroundStyle(AppTheme.densityLow)
                 .padding(.top, 24)
 
-            Text("Report tracked")
+            Text("Report saved")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(AppTheme.foreground)
 
             Text(
                 kind == .newCamera
                     ? "Your note is on OpenStreetMap. A pending pin stays on your map until mappers tag the camera — we’ll refresh nearby and notify you when it lands."
-                    : "Your note is on OpenStreetMap. We’ll watch the note and update this report when mappers close it."
+                    : "Your note is on OpenStreetMap. The app checks the note and updates this report when mappers close it."
             )
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(AppTheme.mutedForeground)

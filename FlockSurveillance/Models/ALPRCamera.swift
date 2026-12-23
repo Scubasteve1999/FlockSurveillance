@@ -105,7 +105,7 @@ enum CameraFilter: String, CaseIterable, Identifiable {
     /// Filter menu + VoiceOver. OSM-tagged Flock-branded pins, not vendor affiliation.
     var title: String {
         switch self {
-        case .all: return "All ALPRs"
+        case .all: return "All mapped pins"
         case .flockOnly: return "Flock-branded pins"
         }
     }

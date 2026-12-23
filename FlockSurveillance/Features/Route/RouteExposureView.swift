@@ -364,7 +364,7 @@ struct RouteExposureView: View {
                 }
 
                 HStack(spacing: 16) {
-                    metric("Flock", "\(result.flockCount)")
+                    metric("Flock-branded", "\(result.flockCount)")
                     metric("Distance", String(format: "%.1f mi", result.route.distance / 1609.34))
                 }
 
@@ -697,7 +697,7 @@ struct RouteExposureView: View {
             "From: \(from)",
             "To: \(to)",
             "Mapped pins on route: \(result.cameraCount) (\(result.flockCount) Flock)",
-            "Pin score: \(result.density.label)",
+            "Mapped pin density: \(result.density.label)",
             "Distance: \(String(format: "%.1f", result.route.distance / 1609.34)) mi",
             "Alternatives scored: \(optionCount)",
             "Fewer mapped pins. Same destination.",

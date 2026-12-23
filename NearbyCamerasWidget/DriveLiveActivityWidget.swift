@@ -13,7 +13,7 @@ struct DriveLiveActivityWidget: Widget {
                         .foregroundStyle(AppTheme.primary)
                         .accessibilityLabel("\(AppIdentity.displayName) drive")
                     Spacer()
-                    Text(context.state.exposureLabel.uppercased())
+                    Text("MAPPED: \(context.state.exposureLabel.uppercased())")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.65))
                 }

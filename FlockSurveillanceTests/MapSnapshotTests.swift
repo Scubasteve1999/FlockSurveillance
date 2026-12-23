@@ -232,6 +232,10 @@ final class NearestHUDDisplayTests: XCTestCase {
         center: .init(latitude: 35.15, longitude: -90.05),
         span: .init(latitudeDelta: 0.12, longitudeDelta: 0.12)
     )
+    private let fetchedAroundViewport = MKCoordinateRegion(
+        center: .init(latitude: 35.15, longitude: -90.05),
+        span: .init(latitudeDelta: 0.45, longitudeDelta: 0.45)
+    )
     private let pinInView = NearestSnapshot(
         id: "node/near", meters: 1_430, latitude: 35.16, longitude: -90.04, manufacturer: "Flock Safety"
     )
@@ -281,14 +285,24 @@ final class NearestHUDDisplayTests: XCTestCase {
         )
     }
 
-    func testFetchCoveringViewportShowsDistanceToPinOutsideIt() {
-        let fetched = MKCoordinateRegion(
-            center: viewport.center,
-            span: .init(latitudeDelta: 0.45, longitudeDelta: 0.45)
+    func testFetchCoveringViewportShowsNoDistanceToPinOutsideFetchedRegion() {
+        XCTAssertNil(NearestHUDDisplay.nearest(
+            farPin, user: user, visibleRegion: viewport, lastFetchedRegion: fetchedAroundViewport
+        ))
+    }
+
+    func testPinInsideFetchedRegionButOutsideViewportShowsDistance() {
+        let pin = NearestSnapshot(
+            id: "node/loaded", meters: 16_700, latitude: 35.30, longitude: -90.05, manufacturer: "Flock Safety"
         )
+        XCTAssertFalse(GeoHelpers.region(
+            viewport, contains: .init(latitude: pin.latitude, longitude: pin.longitude)
+        ))
         XCTAssertEqual(
-            NearestHUDDisplay.nearest(farPin, user: user, visibleRegion: viewport, lastFetchedRegion: fetched),
-            farPin
+            NearestHUDDisplay.nearest(
+                pin, user: user, visibleRegion: viewport, lastFetchedRegion: fetchedAroundViewport
+            ),
+            pin
         )
     }
 }

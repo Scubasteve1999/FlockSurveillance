@@ -182,12 +182,15 @@ final class CoverageConfidenceTests: XCTestCase {
         XCTAssertEqual(confidence.state, .fetched)
         XCTAssertTrue(confidence.instrumentLine.contains("Fetched"))
         XCTAssertTrue(confidence.instrumentLine.contains("1 mapped pin"))
-        XCTAssertTrue(confidence.instrumentLine.contains("100% of mapped pins have a direction tag"))
+        XCTAssertFalse(confidence.instrumentLine.contains("%"))
+        XCTAssertFalse(confidence.instrumentLine.contains("\n"), "Instrument readout is one line, no direction-tag share")
+        XCTAssertEqual(confidence.instrumentLine, "Fetched · 1 mapped pin · 2m")
         XCTAssertFalse(confidence.instrumentLine.contains("1 pin"))
         XCTAssertFalse(confidence.instrumentLine.contains("% facing"))
         XCTAssertTrue(confidence.instrumentLine.contains("2m"))
         XCTAssertTrue(confidence.instrumentAccessibilityLabel.contains("1 mapped pin"))
-        XCTAssertTrue(confidence.instrumentAccessibilityLabel.contains("100 percent of mapped pins have a direction tag"))
+        XCTAssertFalse(confidence.instrumentAccessibilityLabel.contains("%"))
+        XCTAssertFalse(confidence.instrumentAccessibilityLabel.lowercased().contains("percent"))
         XCTAssertFalse(confidence.instrumentAccessibilityLabel.lowercased().contains("facing you"))
     }
 

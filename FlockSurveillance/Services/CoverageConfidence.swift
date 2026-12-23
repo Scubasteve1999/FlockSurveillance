@@ -40,22 +40,20 @@ struct CoverageConfidence: Equatable {
     let freshnessShort: String?
     let densityReading: DensityReading
 
-    /// Two-line instrument readout, e.g. `Fetched · 42 mapped pins · 3m` / `18% of mapped pins have a direction tag`.
-    /// The percentage is the share of viewport OSM pins that have a direction tag — not coverage, not heading toward the user.
+    /// One-line instrument readout, e.g. `Fetched · 42 mapped pins · 3m`. No percentage readouts.
     var instrumentLine: String {
         let pinLabel = visibleCount == 1 ? "1 mapped pin" : "\(visibleCount) mapped pins"
         var parts: [String] = [stateLabel, pinLabel]
         if let freshnessShort, !freshnessShort.isEmpty {
             parts.append(freshnessShort)
         }
-        return parts.joined(separator: " · ") + "\n\(facingPercent)% of mapped pins have a direction tag"
+        return parts.joined(separator: " · ")
     }
 
-    /// VoiceOver: tagged-direction share, never “cameras facing you.”
+    /// VoiceOver: same parts as `instrumentLine`, never a percentage, never “cameras facing you.”
     var instrumentAccessibilityLabel: String {
         let pinLabel = visibleCount == 1 ? "1 mapped pin" : "\(visibleCount) mapped pins"
         var parts: [String] = [stateLabel, pinLabel]
-        parts.append("\(facingPercent) percent of mapped pins have a direction tag")
         if let freshnessShort, !freshnessShort.isEmpty {
             parts.append(freshnessShort)
         }

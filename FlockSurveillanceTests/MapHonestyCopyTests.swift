@@ -87,17 +87,26 @@ final class MapHonestyCopyTests: XCTestCase {
         XCTAssertTrue(geo.contains("MapHonestyCopy.chipLine"))
     }
 
-    func testFlockShareIsCaptionedAsShareOfMappedPins() throws {
+    func testNoFlockSharePercentageReadouts() throws {
         let card = try readProductSource("FlockSurveillance/Features/Map/PlaceScoreCard.swift")
-        XCTAssertTrue(card.contains("metric(\"Flock share\", \"\\(score.flockPercent)%\", caption: \"of mapped pins\")"))
+        XCTAssertFalse(card.localizedCaseInsensitiveContains("Flock share"))
+        XCTAssertFalse(card.contains("score.flockPercent"), "Place Score must not render a Flock share percentage")
         XCTAssertFalse(card.contains("metric(\"Flock\","), "Bare FLOCK N% reads like coverage")
 
         let shareCards = try readProductSource("FlockSurveillance/Theme/ShareCardRenderer.swift")
-        XCTAssertTrue(shareCards.contains("instrumentRow(\"FLOCK SHARE\", \"\\(score.flockPercent)% OF MAPPED PINS\")"))
+        XCTAssertFalse(shareCards.localizedCaseInsensitiveContains("FLOCK SHARE"))
+        XCTAssertFalse(shareCards.contains("score.flockPercent"), "Share card must not render a Flock share percentage")
+        XCTAssertFalse(shareCards.contains("% OF MAPPED PINS"))
 
         let onboarding = try readProductSource("FlockSurveillance/Features/Onboarding/OnboardingView.swift")
-        XCTAssertTrue(onboarding.contains("teaserScore.flockShareLine"))
+        XCTAssertFalse(onboarding.contains("flockShareLine"))
+        XCTAssertFalse(onboarding.contains("flockPercent"))
+        XCTAssertTrue(onboarding.contains("Text(\"\\(teaserScore.cameraCountLabel) within a mile\")"))
         XCTAssertFalse(onboarding.contains("% Flock\""))
+
+        let geo = try readProductSource("FlockSurveillance/Services/GeoHelpers.swift")
+        XCTAssertFalse(geo.contains("flockShareLine"))
+        XCTAssertFalse(geo.contains("% of mapped pins"))
     }
 
     func testLearnAndTrafficCamHonestyUnchanged() throws {

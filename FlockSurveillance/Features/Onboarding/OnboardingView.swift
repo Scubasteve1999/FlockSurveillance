@@ -268,7 +268,7 @@ struct OnboardingView: View {
                         }
                     }
 
-                    Text("\(teaserScore.cameraCountLabel) within a mile · \(teaserScore.flockShareLine)")
+                    Text("\(teaserScore.cameraCountLabel) within a mile")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(AppTheme.mutedForeground)
                 }

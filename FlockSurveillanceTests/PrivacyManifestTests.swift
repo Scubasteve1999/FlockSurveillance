@@ -71,7 +71,7 @@ final class PrivacyManifestTests: XCTestCase {
     func testProjectYmlWiresPrivacyInfoResourcesAtReleaseVersion() throws {
         let yaml = try String(contentsOf: repoFile("project.yml"), encoding: .utf8)
         XCTAssertTrue(yaml.contains("MARKETING_VERSION: \"1.9.9\""))
-        XCTAssertTrue(yaml.contains("CURRENT_PROJECT_VERSION: \"26\""))
+        XCTAssertTrue(yaml.contains("CURRENT_PROJECT_VERSION: \"27\""))
         XCTAssertTrue(yaml.contains("FlockSurveillance/PrivacyInfo.xcprivacy"))
         XCTAssertTrue(yaml.contains("NearbyCamerasWidget/PrivacyInfo.xcprivacy"))
         XCTAssertTrue(yaml.contains("iOS: \"17.0\""))

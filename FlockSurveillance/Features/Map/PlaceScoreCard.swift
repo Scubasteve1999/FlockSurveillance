@@ -134,10 +134,7 @@ struct PlaceScoreCard: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(AppTheme.mutedForeground)
 
-                    HStack(alignment: .top, spacing: 12) {
-                        metric("Flock share", "\(score.flockPercent)%", caption: "of mapped pins")
-                        metric("Density", String(format: "%.1f/mi²", score.densityPerSquareMile))
-                    }
+                    metric("Density", String(format: "%.1f/mi²", score.densityPerSquareMile))
                 }
             }
 

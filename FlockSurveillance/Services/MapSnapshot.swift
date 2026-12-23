@@ -23,6 +23,27 @@ struct NearestSnapshot: Sendable, Equatable {
     let manufacturer: String
 }
 
+/// Decides which nearest pin the map HUD's NEAR line may show. `MapSnapshot.nearest` searches the
+/// whole cache, so until the current area has loaded it can be a pin several states away.
+enum NearestHUDDisplay {
+    /// Nil (NEAR shows "—") without a location fix, or when the pin is out of view and no
+    /// successful fetch covers the viewport.
+    nonisolated static func nearest(
+        _ nearest: NearestSnapshot?,
+        user: CLLocationCoordinate2D?,
+        visibleRegion: MKCoordinateRegion?,
+        lastFetchedRegion: MKCoordinateRegion?
+    ) -> NearestSnapshot? {
+        guard let nearest, user != nil, let visibleRegion else { return nil }
+        let pin = CLLocationCoordinate2D(latitude: nearest.latitude, longitude: nearest.longitude)
+        if GeoHelpers.region(visibleRegion, contains: pin) { return nearest }
+        guard let lastFetchedRegion,
+              GeoHelpers.region(lastFetchedRegion, covers: visibleRegion)
+        else { return nil }
+        return nearest
+    }
+}
+
 /// Everything the Map body needs, computed once off the main actor and published as one value.
 struct MapSnapshot: Sendable {
     var inViewCount: Int

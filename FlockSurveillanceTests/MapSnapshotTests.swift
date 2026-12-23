@@ -225,3 +225,70 @@ final class MapSnapshotTests: XCTestCase {
         XCTAssertEqual(a, b, accuracy: 0.01)
     }
 }
+
+final class NearestHUDDisplayTests: XCTestCase {
+    private let user = CLLocationCoordinate2D(latitude: 35.15, longitude: -90.05)
+    private let viewport = MKCoordinateRegion(
+        center: .init(latitude: 35.15, longitude: -90.05),
+        span: .init(latitudeDelta: 0.12, longitudeDelta: 0.12)
+    )
+    private let pinInView = NearestSnapshot(
+        id: "node/near", meters: 1_430, latitude: 35.16, longitude: -90.04, manufacturer: "Flock Safety"
+    )
+    /// Seed-metro pin far from the user: the "NEAR 552.1 mi" case.
+    private let farPin = NearestSnapshot(
+        id: "node/far", meters: 888_500, latitude: 41.88, longitude: -87.63, manufacturer: "Flock Safety"
+    )
+
+    func testNoLocationFixShowsNoDistance() {
+        // In view and covered by a fetch, so only the missing fix can hide it.
+        XCTAssertNil(NearestHUDDisplay.nearest(
+            pinInView, user: nil, visibleRegion: viewport, lastFetchedRegion: viewport
+        ))
+    }
+
+    func testFarPinWithUnfetchedViewportWhileCheckingShowsNoDistance() {
+        let confidence = CoverageConfidence.make(
+            visibleCount: 0,
+            facingPercent: 0,
+            isLoading: true,
+            isSeeding: false,
+            isServingStale: false,
+            lastError: nil,
+            lastSuccessfulFetchAt: nil,
+            hasViewportFetch: false
+        )
+        XCTAssertEqual(confidence.densityReading, .checking)
+        XCTAssertNil(NearestHUDDisplay.nearest(
+            farPin, user: user, visibleRegion: viewport, lastFetchedRegion: nil
+        ))
+    }
+
+    func testFarPinWithFetchCoveringOnlyAnotherAreaShowsNoDistance() {
+        let elsewhere = MKCoordinateRegion(
+            center: .init(latitude: 41.88, longitude: -87.63),
+            span: .init(latitudeDelta: 0.45, longitudeDelta: 0.45)
+        )
+        XCTAssertNil(NearestHUDDisplay.nearest(
+            farPin, user: user, visibleRegion: viewport, lastFetchedRegion: elsewhere
+        ))
+    }
+
+    func testNearestPinInsideViewportShowsDistanceBeforeFetch() {
+        XCTAssertEqual(
+            NearestHUDDisplay.nearest(pinInView, user: user, visibleRegion: viewport, lastFetchedRegion: nil),
+            pinInView
+        )
+    }
+
+    func testFetchCoveringViewportShowsDistanceToPinOutsideIt() {
+        let fetched = MKCoordinateRegion(
+            center: viewport.center,
+            span: .init(latitudeDelta: 0.45, longitudeDelta: 0.45)
+        )
+        XCTAssertEqual(
+            NearestHUDDisplay.nearest(farPin, user: user, visibleRegion: viewport, lastFetchedRegion: fetched),
+            farPin
+        )
+    }
+}

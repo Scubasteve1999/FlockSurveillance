@@ -108,6 +108,16 @@ struct MapRadarView: View {
 
     private var nearest: NearestSnapshot? { snapshot.nearest }
 
+    /// Display-only: what the HUD's NEAR line shows. Proximity logic keeps using `nearest`.
+    private var hudNearest: NearestSnapshot? {
+        NearestHUDDisplay.nearest(
+            nearest,
+            user: locationManager.location?.coordinate,
+            visibleRegion: visibleRegion,
+            lastFetchedRegion: repository.lastFetchedRegion
+        )
+    }
+
     /// Foreground proximity to a mapped ALPR pin and/or active corridor geofence state.
     private var inWatchedZone: Bool {
         let nearPin = (nearest?.meters ?? .infinity) <= AlertsEngine.regionRadius
@@ -376,8 +386,8 @@ struct MapRadarView: View {
             }
             RadarHUD(
                 visibleCount: camerasInViewCount,
-                nearestMeters: nearest?.meters,
-                nearestLabel: nearest?.manufacturer,
+                nearestMeters: hudNearest?.meters,
+                nearestLabel: hudNearest?.manufacturer,
                 inWatchedZone: inWatchedZone,
                 confidence: coverageConfidence,
                 coverageHint: mapCoverageHint,

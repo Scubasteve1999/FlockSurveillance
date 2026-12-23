@@ -64,7 +64,7 @@ enum WidgetBridge {
     }
 
     /// `loadedRegion` is the area a successful fetch covered, or nil when nothing new was loaded.
-    /// Only a load covering the full radius around Home lets the widget show 0 / Clear.
+    /// Only when successful loads together cover the full radius around Home may the widget show 0 / Clear.
     static func writeNearbySnapshot(from cameras: [ALPRCamera], loadedRegion: MKCoordinateRegion?) {
         guard let defaults, let home = homeCoordinate() else { return }
         let origin = CLLocation(latitude: home.latitude, longitude: home.longitude)
@@ -79,7 +79,11 @@ enum WidgetBridge {
         let homeArea = MKCoordinateRegion(
             center: home, latitudinalMeters: radiusMeters * 2, longitudinalMeters: radiusMeters * 2
         )
-        if let loadedRegion, GeoHelpers.region(loadedRegion, covers: homeArea) {
+        if let loadedRegion {
+            WidgetSnapshotStore.recordLoadedRegion(loadedRegion)
+        }
+        // Every recorded load counts, so neighbouring grid cells loaded one at a time add up.
+        if WidgetSnapshotStore.loadedRegionsCover(homeArea) {
             WidgetSnapshotStore.markNearbyLoaded()
         }
 

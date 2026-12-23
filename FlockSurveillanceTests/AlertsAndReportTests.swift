@@ -79,7 +79,8 @@ final class AlertsAndReportTests: XCTestCase {
         WidgetSnapshotStore.homeLatKey, WidgetSnapshotStore.homeLonKey,
         WidgetSnapshotStore.nearbyCountKey, WidgetSnapshotStore.nearestMetersKey,
         WidgetSnapshotStore.updatedAtKey, WidgetSnapshotStore.hasLoadedNearbyKey,
-        WidgetSnapshotStore.cameraPointsKey
+        WidgetSnapshotStore.cameraPointsKey, WidgetSnapshotStore.loadedRegionsKey,
+        WidgetSnapshotStore.loadTrackingMigratedKey
     ]
 
     private func freshWidgetDefaults() throws -> UserDefaults {
@@ -144,25 +145,82 @@ final class AlertsAndReportTests: XCTestCase {
         assertWidgetShowsNotLoaded("Home moved")
     }
 
-    func testWidgetShowsPinsSavedBeforeLoadTracking() throws {
-        let defaults = try freshWidgetDefaults()
-        defaults.set(6, forKey: WidgetSnapshotStore.nearbyCountKey)
-        let display = WidgetSnapshotStore.nearbyDisplay()
-        XCTAssertEqual(display.countText, "6")
-        XCTAssertEqual(display.density, .moderate)
+    private func gridCell(south: Double, west: Double) -> MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: .init(latitude: south + 0.05, longitude: west + 0.05),
+            span: .init(latitudeDelta: 0.1, longitudeDelta: 0.1)
+        )
     }
 
-    func testWidgetViewAndCacheClearUseLoadState() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let widget = try String(
-            contentsOf: root.appendingPathComponent("NearbyCamerasWidget/NearbyCamerasWidget.swift"), encoding: .utf8
-        )
-        XCTAssertTrue(widget.contains("WidgetSnapshotStore.nearbyDisplay()"))
-        XCTAssertFalse(widget.contains("PinDensity(count:"), "Density must come from the load-aware display")
-        let repository = try String(
-            contentsOf: root.appendingPathComponent("FlockSurveillance/Services/CameraRepository.swift"), encoding: .utf8
-        )
-        XCTAssertFalse(repository.contains("writeNearbySnapshot(from: []"), "A cache clear is not a load")
+    func testWidgetMarksHomeNearGridCellEdgeLoadedOnceNeighbourCellLoads() throws {
+        _ = try freshWidgetDefaults()
+        // ~110 m north of the 35.1° grid line, so the 1 mi circle around Home spills into the cell to the south.
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.101, longitude: -90.05))
+
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 35.1, west: -90.1))
+        assertWidgetShowsNotLoaded("Home's own cell alone leaves the south side unloaded")
+
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 35.0, west: -90.1))
+        let loaded = WidgetSnapshotStore.nearbyDisplay()
+        XCTAssertEqual(loaded.countText, "0", "Both cells together cover 1 mi around Home")
+        XCTAssertEqual(loaded.density, .clear)
+    }
+
+    func testWidgetMarksHomeNearGridCellEdgeLoadedByOneLoadWithMargin() throws {
+        _ = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.101, longitude: -90.05))
+        // A zoomed-out load spanning the cells around Home, edges well past 1 mi.
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(35.15, -90.05))
+        XCTAssertEqual(WidgetSnapshotStore.nearbyDisplay().countText, "0")
+    }
+
+    func testWidgetFarAwayLoadsDoNotMarkHomeNearGridCellEdgeLoaded() throws {
+        _ = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.101, longitude: -90.05))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 35.1, west: -90.1))
+        // Seed metros and cells that touch only a corner or leave a gap.
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: region(33.75, -84.39))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 35.0, west: -90.2))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 34.9, west: -90.1))
+        assertWidgetShowsNotLoaded("Nothing loaded the cell directly south of Home")
+    }
+
+    func testWidgetCacheClearForgetsRecordedLoads() throws {
+        _ = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.101, longitude: -90.05))
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 35.0, west: -90.1))
+        WidgetSnapshotStore.clearNearbySnapshot()
+        WidgetBridge.writeNearbySnapshot(from: [], loadedRegion: gridCell(south: 35.1, west: -90.1))
+        assertWidgetShowsNotLoaded("The southern cell was cleared with the cache")
+    }
+
+    func testWidgetMovingHomeClearsOldHomeCountBeforeAnyRewrite() throws {
+        let defaults = try freshWidgetDefaults()
+        WidgetBridge.setHomeCoordinate(.init(latitude: 35.15, longitude: -90.05))
+        let pins = (0..<6).map { i in
+            ALPRCamera(
+                id: "pin-\(i)", latitude: 35.1501 + Double(i) * 0.0001, longitude: -90.05,
+                manufacturer: "Flock Safety"
+            )
+        }
+        WidgetBridge.writeNearbySnapshot(from: pins, loadedRegion: region(35.15, -90.05))
+        XCTAssertEqual(WidgetSnapshotStore.nearbyDisplay().countText, "6")
+
+        // App killed right after Home moves, before the snapshot is rewritten.
+        WidgetBridge.setHomeCoordinate(.init(latitude: 43.61, longitude: -116.20))
+        XCTAssertNil(defaults.object(forKey: WidgetSnapshotStore.nearbyCountKey))
+        XCTAssertNil(defaults.object(forKey: WidgetSnapshotStore.nearestMetersKey))
+        assertWidgetShowsNotLoaded("Home moved")
+    }
+
+    func testWidgetLegacySavedPinsCountAsLoadedOnlyOnce() throws {
+        let defaults = try freshWidgetDefaults()
+        defaults.set(6, forKey: WidgetSnapshotStore.nearbyCountKey)
+        XCTAssertEqual(WidgetSnapshotStore.nearbyDisplay().countText, "6", "Saved before load tracking")
+
+        // Afterwards a count without the load flag is not a load.
+        defaults.set(6, forKey: WidgetSnapshotStore.nearbyCountKey)
+        assertWidgetShowsNotLoaded("Count saved without a covering load")
     }
 
     // MARK: - OSM report note text
